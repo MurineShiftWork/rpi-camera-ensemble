@@ -20,6 +20,7 @@ classifiers = [
     "Topic :: Scientific/Engineering",
     "Topic :: Multimedia :: Video",
     "Operating System :: POSIX :: Linux",
+    "Development Status :: 4 - Beta",
 ]
 requires-python = ">=3.10"
 dependencies = [

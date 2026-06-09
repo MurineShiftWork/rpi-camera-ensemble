@@ -242,6 +242,30 @@ def test_validate_session_runs():
 
 
 @pytest.mark.skipif(not FIXTURE_DIR.exists(), reason="fixtures not present")
+def test_session_summary_structure():
+    from rpi_camera_ensemble.io import RCESession
+
+    session = RCESession.from_directory(FIXTURE_DIR)
+    s = session.summary()
+    assert "path" in s
+    assert "agents" in s
+    assert "cam01" in s["agents"]
+    assert "slots" in s["agents"]["cam01"]
+
+
+@pytest.mark.skipif(not FIXTURE_DIR.exists(), reason="fixtures not present")
+def test_session_qc_print_report(capsys):
+    from rpi_camera_ensemble.io import RCESession, validate_session
+
+    session = RCESession.from_directory(FIXTURE_DIR)
+    qc = validate_session(session)
+    qc.print_report()
+    out = capsys.readouterr().out
+    assert "cam01" in out
+    assert "frames" in out
+
+
+@pytest.mark.skipif(not FIXTURE_DIR.exists(), reason="fixtures not present")
 def test_session_missing_dir_raises():
     from rpi_camera_ensemble.io import RCESession
 

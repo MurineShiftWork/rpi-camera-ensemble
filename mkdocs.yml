@@ -57,3 +57,4 @@ nav:
       - Dependencies: tutorial/dependencies.md
       - RPi Camera CLI: tutorial/rpi_camera_cli.md
       - RPi Config: tutorial/rpi_config.md
+      - Session Reader: tutorial/session_reader.md

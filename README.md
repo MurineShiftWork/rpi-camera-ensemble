@@ -130,16 +130,19 @@ agents:
 
 ## TTL synchronization
 
-TTL is configured per camera in the agent config. Default backend is `lgpio` (recommended):
+TTL is configured per agent inside `ensemble.yaml` under `camera_config.ttl`. Default backend is `lgpio` (recommended):
 
 ```yaml
-camera:
-  ttl:
-    library: lgpio
-    gpiochip: 0       # RPi 4: 0, RPi 5: 4
-    out_pin: 25       # emits 1 ms pulse on each encoded frame
-    in_pin: 23        # records edge timestamps from external trigger
-    out_duration_us: 1000
+agents:
+  cam01:
+    api_url: http://192.168.1.10:8000
+    camera_config:
+      ttl:
+        library: lgpio
+        gpiochip: 0       # RPi 4: 0, RPi 5: 4
+        out_pin: 25       # emits 1 ms pulse on each encoded frame
+        in_pin: 23        # records edge timestamps from external trigger
+        out_duration_us: 1000
 ```
 
 `lgpio` requires `libgpiod2` on the Pi:

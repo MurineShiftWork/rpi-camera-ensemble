@@ -1,0 +1,217 @@
+import multiprocessing as mp
+import signal
+import threading
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from rpi_camera_ensemble import API_PREFIX
+from rpi_camera_ensemble.acquisition.process.manager import AcquisitionProcessManager
+from rpi_camera_ensemble.agent.agent_api_interface import AgentAPIInterface
+from rpi_camera_ensemble.agent.api_thread import AgentAPIThread
+from rpi_camera_ensemble.agent.maintenance_threads import (
+    MaintenanceLogCheck,
+)
+from rpi_camera_ensemble.config.acquisition import (
+    AcquisitionPaths,
+    AgentAcquisitionRequest,
+)
+from rpi_camera_ensemble.config.agent import AgentConfig
+from rpi_camera_ensemble.config.api_models import AgentStatusResponse
+from rpi_camera_ensemble.utils import (
+    FORMAT_DATETIME_FOR_FILENAME,
+    get_data_dir_disk_usage,
+)
+from rpi_camera_ensemble.utils.log import setup_logging_to_files
+
+mp.set_start_method("spawn", force=True)
+
+
+class Agent:
+    """RPi Camera Ensemble Agent"""
+
+    def __init__(self, config: AgentConfig):
+        self.config: AgentConfig = config
+        self._maintenance_threads: list[threading.Thread] = []
+        self._api_thread: threading.Thread | None = None
+        self._shutdown_event = threading.Event()
+
+        # time created, so that can calculate uptime
+        self._time_init = datetime.now()
+
+        # Setup & initial checks
+        self._logger = setup_logging_to_files(
+            log_dir=self.config.log_dir,
+            log_file_prefix=f"agent-{self.config.instance_name}",
+            max_log_files=self.config.max_log_files,
+            log_level=self.config.log_level,
+        )
+        self._ensure_dirs()
+        self.acquisition_process_mgr = AcquisitionProcessManager(
+            instance_name=config.instance_name
+        )
+        self.agent_api_interface = AgentAPIInterface(agent=self)
+        self._logger.info(f"Agent initialized at {self._time_init}")
+
+    # Metadata
+    @property
+    def uptime(self) -> timedelta:
+        """Uptime as timedelta"""
+        return datetime.now() - self._time_init
+
+    @property
+    def status(self) -> AgentStatusResponse:
+        """Check threads are alive"""
+        status_dict: dict[str, bool] = {}
+        for th in self._maintenance_threads:
+            status_dict[th.name] = th.is_alive()
+
+        status_dict["api"] = self._api_thread.is_alive() if self._api_thread else False
+
+        resp = AgentStatusResponse(
+            instance_name=self.config.instance_name,
+            uptime=self.uptime,
+            disk_usage=get_data_dir_disk_usage(self.config.data_dir),
+            # acquisition
+            status=status_dict,
+        )
+        return resp
+
+    def load_logs(self, limit: int | None = None) -> dict[str, str]:
+        """Get the logs of the agent."""
+        # get all log files
+        log_dir = Path(self.config.log_dir)
+        log_files = sorted(log_dir.glob("*.log"))
+        if limit:
+            # take from the back for newest
+            log_files = log_files[-limit:]
+
+        log_dict: dict[str, str] = {}
+        for log_file in log_files:
+            with log_file.open("r") as f:
+                # logging is now json, but return simple file content
+                key = log_file.relative_to(log_dir).as_posix()
+                log_dict[key] = f.read()
+
+        return log_dict
+
+    def create_acquisition_paths(
+        self,
+        acquisition_path: str | Path,
+        basename: str,
+        acquisition_start_time: datetime | str | None = None,
+    ) -> AcquisitionPaths:
+        """Create acquisition paths."""
+        paths = AcquisitionPaths(
+            data_root=self.config.data_dir,
+            acquisition_path=acquisition_path,
+            basename=basename,
+            instance_name=self.config.instance_name,
+        )
+        if acquisition_start_time is not None:
+            if isinstance(acquisition_start_time, datetime):
+                acquisition_start_time = acquisition_start_time.strftime(
+                    FORMAT_DATETIME_FOR_FILENAME
+                )
+            paths.timestamp = acquisition_start_time
+
+        paths.ensure_dirs()
+
+        return paths
+
+    def has_sufficient_disk_space(
+        self, acquisition_request: AgentAcquisitionRequest
+    ) -> bool:
+        """Check if there is sufficient disk space for the acquisition."""
+        max_time_sec = acquisition_request.settings.max_recording_duration_sec
+        # camera_config_impl = acquisition_request.camera_config.model_dump().
+        # get(acquisition_request.camera_config.backend)
+        # res = camera_config_impl.get("resolution")
+        # fps = camera_config_impl.get("framerate")
+        # pxl = camera_config_impl.get("pixel_format")
+        # TODO: improve estimate and support more parameter sets
+
+        # assumes pixel_format=yuv420, resolution=720p
+        bitrate_fixed_estimate = 5  # Mbps
+        bytes_per_second = bitrate_fixed_estimate / 8 * 1e6
+        video_size = (bytes_per_second * max_time_sec) / 1024**3
+
+        # disk usage
+        disk_usage = get_data_dir_disk_usage(data_dir=self.config.data_dir)
+
+        video_size_margin = 1.2
+        test_result = disk_usage.free_gb > video_size * video_size_margin
+        self._logger.info(
+            f"{'E' if test_result else 'Not e'}nough space left "
+            f"({disk_usage.free_gb:.2f}) GB for acquisition on "
+            f"{self.config.instance_name}. "
+            f"Require at least {video_size * video_size_margin:.2f} GB."
+        )
+        return test_result
+
+    def _ensure_dirs(self):
+        dirs = {
+            "data_dir": self.config.data_dir,
+            "log_dir": self.config.log_dir,
+        }
+
+        missing = [name for name, path in dirs.items() if path is None]
+        if missing:
+            raise RuntimeError(
+                f"Configuration missing required directories: {', '.join(missing)}"
+            )
+
+        for name, path in dirs.items():
+            try:
+                Path(path).mkdir(parents=True, exist_ok=True)
+            except Exception as e:
+                raise RuntimeError(
+                    f"Failed to create directory for {name} (`{path}`): {e}"
+                ) from e
+
+    def start(self) -> None:
+        """Start the Agent logic: API & other tasks"""
+        signal.signal(signal.SIGTERM, self._handle_signal)
+        signal.signal(signal.SIGINT, self._handle_signal)
+
+        # Log maintenance thread
+        maintenance_log_check = MaintenanceLogCheck(
+            log_dir=self.config.log_dir,
+            max_dir_size_bytes=self.config.max_log_dir_size,
+            check_interval=self.config.log_check_interval,
+            shutdown_event=self._shutdown_event,
+            logger=self._logger,
+        )
+        maintenance_log_check.start()
+        self._maintenance_threads.append(maintenance_log_check)
+
+        # API
+        self._api_thread = AgentAPIThread(
+            instance_name=self.config.instance_name,
+            host=self.config.api_host,
+            port=self.config.api_port,
+            log_level=self.config.log_level,
+            api_prefix=API_PREFIX,
+            debug=self.config.debug,
+            state={
+                # Exposes Agent via interface class -> used by `get_agent_interface`
+                "agent_interface": self.agent_api_interface,
+            },
+        )
+        self._api_thread.start()
+        self._logger.info(
+            f"API server started on {self.config.api_host}:{self.config.api_port}"
+        )
+
+    def _handle_signal(self, signum: int, frame) -> None:
+        """Signal handler for Agent"""
+        self._logger.info(f"Received signal {signum}, shutting down...")
+        self.acquisition_process_mgr.destroy_process()
+        self._shutdown_event.set()
+
+    def run_forever(self) -> None:
+        """Main loop"""
+        self.start()
+        while not self._shutdown_event.is_set():
+            time.sleep(1)
+        self._logger.info("Shutdown complete")

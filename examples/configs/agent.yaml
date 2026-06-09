@@ -1,0 +1,7 @@
+instance_name: rce-test-agent-02
+api_host: 0.0.0.0
+api_port: 8876
+log_level: INFO
+max_log_files: 5
+log_dir: ./log
+data_dir: ./data

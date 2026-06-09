@@ -1,0 +1,21 @@
+# Setup:
+# 1) Install rpi_camera_ensemble package in a virtualenv (see deploy/ for Ansible playbook)
+# 2) Install service:
+#    sudo cp rce-agent.service /etc/systemd/system/
+#    sudo systemctl daemon-reload
+#    sudo systemctl enable rce-agent
+#    sudo systemctl start rce-agent
+
+[Unit]
+Description=RPI Camera Ensemble Agent
+After=network.target
+
+[Service]
+Type=simple
+User=pi
+ExecStart=/opt/rce/venv/bin/rce-agent run --config /home/pi/rce_data/agent.yaml
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

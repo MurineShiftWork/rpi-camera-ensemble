@@ -1,0 +1,5 @@
+log_dir: /home/pi/rce_log
+log_level: INFO
+max_recording_duration_sec: 10800.0
+enable_heartbeat: true
+heartbeat_interval: 5.0

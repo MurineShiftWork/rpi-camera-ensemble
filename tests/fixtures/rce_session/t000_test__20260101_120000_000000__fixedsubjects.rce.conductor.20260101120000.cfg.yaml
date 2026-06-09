@@ -1,0 +1,11 @@
+conductor_uuid: 2e48e6f8-5011-4b52-b24f-fc29f37f7495
+conductor_created: '2026-01-01T12:00:00.000000'
+data_dir: /tmp/rce_test_data
+log_dir: /tmp/rce_test_log
+log_level: INFO
+max_log_dir_size: 1073741824
+max_log_files: 1000
+log_check_interval: 600
+max_recording_duration_sec: 10800.0
+enable_heartbeat: true
+heartbeat_interval: 5.0

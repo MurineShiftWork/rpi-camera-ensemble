@@ -1,0 +1,194 @@
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rpi-camera-ensemble"
+dynamic = ["version"]
+description = "RPi Camera Ensemble: Central orchestration of video acquisition across multiple Raspberry Pi cameras."
+readme = { file = "README.md", content-type = "text/markdown" }
+license = { file = "LICENSE" }
+authors = [
+    { name = "Lars B. Rollik", email = "code@rollik.me" },
+]
+classifiers = [
+    "License :: OSI Approved :: BSD License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Multimedia :: Video",
+    "Operating System :: POSIX :: Linux",
+]
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "pyyaml",
+    "pydantic>=2.0",
+    "typing_extensions; python_version < '3.11'",
+]
+
+[project.urls]
+Homepage = "https://github.com/MurineShiftWork/rpi-camera-ensemble"
+Documentation = "https://MurineShiftWork.github.io/rpi-camera-ensemble/"
+"Issue Tracker" = "https://github.com/MurineShiftWork/rpi-camera-ensemble/issues"
+
+[project.scripts]
+rce-agent = "rpi_camera_ensemble.cli.agent.entrypoint:rce_agent_cli"
+rce-conductor = "rpi_camera_ensemble.cli.conductor.entrypoint:rce_conductor_cli"
+rce-acquisition = "rpi_camera_ensemble.cli.acquisition.acquisition:rce_acquisition_cli"
+
+# ---------------------------------------------------------------------------
+# Build
+# ---------------------------------------------------------------------------
+
+[tool.hatch.version]
+source = "vcs"
+fallback-version = "0.4.1"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/rpi_camera_ensemble/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rpi_camera_ensemble"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src/rpi_camera_ensemble",
+    "/tests",
+    "/configs",
+    "/examples",
+    "/README.md",
+    "/LICENSE",
+    "/pyproject.toml",
+    "/CITATION.cff",
+    "/VERSION",
+]
+
+# ---------------------------------------------------------------------------
+# Dependencies
+# ---------------------------------------------------------------------------
+
+[project.optional-dependencies]
+conductor = [
+    "aiohttp",
+]
+agent = [
+    "fastapi",
+    "uvicorn[standard]",
+    "picamera2",
+]
+lgpio = [
+    "lgpio",
+]
+pigpio = [
+    "pigpio",
+]
+rpigpio = [
+    "RPi.GPIO",
+]
+rpi = [
+    "rpi-camera-ensemble[agent,lgpio]",
+]
+all = [
+    "rpi-camera-ensemble[conductor,rpi]",
+]
+dev = [
+    "commitizen",
+    "pytest>=8",
+    "pytest-cov",
+    "pre-commit",
+    "mypy",
+    "types-PyYAML",
+]
+docs = [
+    "mkdocs-material",
+]
+
+# ---------------------------------------------------------------------------
+# Commitizen
+# ---------------------------------------------------------------------------
+
+[tool.commitizen]
+name = "cz_conventional_commits"
+version_provider = "commitizen"
+version = "0.4.2"
+tag_format = "v$version"
+update_changelog_on_bump = false
+version_files = ["VERSION"]
+
+# ---------------------------------------------------------------------------
+# Pytest
+# ---------------------------------------------------------------------------
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--cov=src/rpi_camera_ensemble --durations=0"
+
+# ---------------------------------------------------------------------------
+# Ruff
+# ---------------------------------------------------------------------------
+
+[tool.ruff]
+line-length = 88
+indent-width = 4
+src = ["src"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",
+    "F",
+    "I",
+    "B",
+    "N",
+    "UP",
+    "SIM",
+    "PTH",
+]
+ignore = []
+fixable = ["ALL"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"
+docstring-code-format = true
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.per-file-ignores]
+"src/rpi_camera_ensemble/agent/api/routers/*.py" = ["B008", "B904", "E501"]
+"src/rpi_camera_ensemble/acquisition/camera/picamera2_streaming.py" = ["N803"]
+"src/rpi_camera_ensemble/config/acquisition.py" = ["N805"]
+"examples/**" = ["ALL"]
+
+# ---------------------------------------------------------------------------
+# Mypy
+# ---------------------------------------------------------------------------
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = false
+ignore_missing_imports = true
+exclude = [
+    "^examples/",
+]
+
+[[tool.mypy.overrides]]
+module = ["requests.*", "yaml.*", "lgpio.*", "pigpio.*", "RPi.*", "picamera2.*", "aiohttp.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = [
+    "rpi_camera_ensemble.acquisition.acquisition",
+    "rpi_camera_ensemble.acquisition.camera.base",
+    "rpi_camera_ensemble.acquisition.camera.picamera2_impl",
+    "rpi_camera_ensemble.acquisition.camera.picamera2_streaming",
+    "rpi_camera_ensemble.conductor.agent_client",
+    "rpi_camera_ensemble.config._mixin",
+    "rpi_camera_ensemble.utils.ttl.emitter",
+    "rpi_camera_ensemble.utils.ttl.receiver",
+]
+ignore_errors = true

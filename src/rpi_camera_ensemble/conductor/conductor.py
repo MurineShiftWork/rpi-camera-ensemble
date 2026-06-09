@@ -1,0 +1,488 @@
+import asyncio
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import aiohttp
+
+from rpi_camera_ensemble import FORMAT_DATETIME_FOR_FILENAME
+from rpi_camera_ensemble.conductor.agent_client import AgentClient
+from rpi_camera_ensemble.conductor.models import AgentConnection, AgentStatusResponse
+from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
+from rpi_camera_ensemble.config.conductor import ConductorConfig
+from rpi_camera_ensemble.utils.log import setup_logging_to_files
+
+
+class Conductor:
+    """Coordinator managing multiple AgentClients."""
+
+    def __init__(
+        self,
+        config: ConductorConfig,
+        ensemble_config: EnsembleAcquisitionConfig | None = None,
+    ):
+        self.config = config
+        self.agents: dict[str, AgentClient] = {}
+        self.ensemble_config = ensemble_config
+
+        # Background threads and event loop
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._thread: threading.Thread | None = None
+        self._session: aiohttp.ClientSession | None = None
+        self._shutdown_event = asyncio.Event()
+        self._background_tasks: list[asyncio.Task] = []
+        self._lock = threading.Lock()
+
+        # Logging & directories
+        self._logger = setup_logging_to_files(
+            log_dir=self.config.log_dir,
+            log_file_prefix=f"conductor-{self.config.conductor_uuid}",
+            max_log_files=self.config.max_log_files,
+            log_level=self.config.log_level,
+        )
+        self._ensure_dirs()
+
+    # Internals
+    def _ensure_dirs(self):
+        dirs = {
+            "log_dir": self.config.log_dir,
+            "data_dir": self.config.data_dir,
+        }
+
+        missing = [
+            name
+            for name, path in dirs.items()
+            if path is None and name not in {"data_dir"}
+        ]
+        if missing:
+            raise RuntimeError(
+                f"Configuration missing required directories: {', '.join(missing)}"
+            )
+
+        for name, path in dirs.items():
+            if path is None:
+                continue
+            try:
+                Path(path).mkdir(parents=True, exist_ok=True)
+            except Exception as e:
+                raise RuntimeError(
+                    f"Failed to create directory for {name} (`{path}`): {e}"
+                ) from e
+
+    # Init from config
+
+    @classmethod
+    def from_acquisition_config(
+        cls, config: ConductorConfig, ensemble_config: EnsembleAcquisitionConfig
+    ) -> "Conductor":
+        """
+        Create conductor from acquisition configuration.
+        Verifies agent connectivity before returning.
+        """
+        conductor = cls(config, ensemble_config)
+
+        # Start background services
+        conductor.start()
+        conductor.setup_agents()
+        return conductor
+
+    def setup_agents(self):
+        """Creat & verify agents from ensemble configuration."""
+        if not self.ensemble_config:
+            raise ValueError("No ensemble config loaded")
+
+        if not self._session:
+            raise RuntimeError("Conductor session not initialized. Call start() first.")
+
+        # Create and verify agents
+        for agent_name, agent_config in self.ensemble_config.agents.items():
+            # if agent exists
+            if agent_name in self.agents:
+                continue
+
+            address = agent_config.api_url.replace("http://", "").replace("//", "/")
+            connection = AgentConnection(
+                name=agent_name,
+                address=address,
+            )
+            agent_client = AgentClient(connection, session=self._session)
+
+            # Verify connectivity
+            future = asyncio.run_coroutine_threadsafe(
+                agent_client.is_online(), self._loop
+            )
+            if not future.result(timeout=5):
+                raise ConnectionError(f"Agent {agent_name} is not reachable")
+
+            self.agents[agent_name] = agent_client
+
+        # if getattr(self.config, "reset_agents_on_startup", False):
+        #     self._logger.info("Resetting all agents on startup")
+        #     self.reset_all_agents()
+
+        self._logger.info(f"Agent connections setup complete (n={len(self.agents)})")
+
+    def to_acquisition_template(self) -> EnsembleAcquisitionConfig:
+        """Export current config as template (without session data)."""
+        if not self.ensemble_config:
+            raise ValueError("No ensemble config loaded")
+        return self.ensemble_config.model_copy(deep=True)
+
+    def config_to_file(
+        self, filepath: str | Path, conductor_filepath: str | Path | None = None
+    ):
+        """Save current session configuration to file(s)."""
+        if not self.ensemble_config:
+            raise ValueError("No ensemble config to save")
+        self.ensemble_config.to_session_metadata_yaml(filepath)
+        if conductor_filepath is not None:
+            self.config.to_yaml(conductor_filepath)
+
+    # Context manager and lifecycle
+
+    def __enter__(self) -> "Conductor":
+        if self._loop is None:
+            self.start()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.stop()
+
+    def start(self):
+        """Start background async services."""
+        self._logger.info("Starting background services...")
+
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._run_background_loop, daemon=True)
+        self._thread.start()
+
+        time.sleep(0.1)  # Wait for loop to be ready
+
+        # Initialize shared session
+        future = asyncio.run_coroutine_threadsafe(self._setup_session(), self._loop)
+        future.result(timeout=5)
+
+        # Start background tasks
+        future = asyncio.run_coroutine_threadsafe(
+            self._start_background_tasks(), self._loop
+        )
+        future.result(timeout=5)
+
+        self._logger.info("Background services started")
+
+    def _run_background_loop(self):
+        """Background thread running event loop."""
+        asyncio.set_event_loop(self._loop)
+        self._loop.run_forever()
+
+    async def _setup_session(self):
+        """Initialize shared HTTP session."""
+        timeout = getattr(self.config, "default_timeout", 10.0)
+        self._session = aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=timeout)
+        )
+        self._logger.info("Shared session created")
+
+    async def _start_background_tasks(self):
+        """Start background monitoring tasks."""
+        if getattr(self.config, "enable_heartbeat", True):
+            for _, agent in self.agents.items():
+                task = asyncio.create_task(self._task_for_heartbeat(agent))
+                self._background_tasks.append(task)
+
+        # Start recording limit monitor if configured
+        if getattr(self.config, "max_recording_duration_sec", None):
+            task = asyncio.create_task(self._task_for_recording_limits())
+            self._background_tasks.append(task)
+
+        self._logger.debug(f"Started {len(self._background_tasks)} background tasks")
+
+    def stop(self):
+        """Stop background async services and cleanup all agents."""
+        self._logger.info("Shutting down...")
+
+        # Signal shutdown to background tasks
+        if self._shutdown_event and self._loop:
+            self._loop.call_soon_threadsafe(self._shutdown_event.set)
+
+        # Stop all agents first
+        try:
+            self.stop_acquisition()
+        except Exception as e:
+            self._logger.error(f"Error stopping agents: {e}")
+
+        # Cancel background tasks
+        if self._background_tasks and self._loop:
+
+            async def cancel_tasks():
+                for task in self._background_tasks:
+                    task.cancel()
+                await asyncio.gather(*self._background_tasks, return_exceptions=True)
+
+            future = asyncio.run_coroutine_threadsafe(cancel_tasks(), self._loop)
+            try:
+                future.result(timeout=5)
+            except Exception as e:
+                self._logger.error(f"Error canceling tasks: {e}")
+
+        # Cleanup
+        if self._loop:
+            future = asyncio.run_coroutine_threadsafe(self._cleanup(), self._loop)
+            try:
+                future.result(timeout=5)
+            except Exception as e:
+                self._logger.error(f"Error during cleanup: {e}")
+
+        # Stop loop
+        if self._loop and self._loop.is_running():
+            self._loop.call_soon_threadsafe(self._loop.stop)
+
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=2)
+
+        self._logger.info("Shutdown complete")
+
+    async def _cleanup(self):
+        """Cleanup resources."""
+        if self._session:
+            await self._session.close()
+            self._logger.debug("Session closed")
+
+    # Generic concurrent executor
+
+    def _execute_concurrent(self, method_name: str, *args, **kwargs) -> dict[str, Any]:
+        """
+        Execute an async method concurrently across all agents.
+        Returns dict mapping agent names to results.
+        """
+
+        async def gather():
+            tasks = [
+                getattr(agent, method_name)(*args, **kwargs)
+                for agent in self.agents.values()
+            ]
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+
+            output = {}
+            # for (_, agent), result in zip(self.agents.items(), results):
+            #     if isinstance(result, Exception):
+            #         output[agent.connection.name] = {"error": str(result)}
+            #     else:
+            #         output[agent.connection.name] = result
+
+            for (agent_name, _agent), result in zip(
+                self.agents.items(), results, strict=False
+            ):
+                if isinstance(result, Exception):
+                    output[agent_name] = {"error": str(result)}
+                else:
+                    output[agent_name] = result
+
+            return output
+
+        timeout = getattr(self.config, "default_timeout", 10.0)
+        assert self._loop is not None
+        future = asyncio.run_coroutine_threadsafe(gather(), self._loop)
+        return future.result(timeout=timeout)
+
+    # Coordinated operations (operate on all agents by default)
+
+    def initialize_acquisition(
+        self, acquisition_path: str | Path, acquisition_name: str
+    ) -> dict[str, bool]:
+        """Initialize acquisition on all agents."""
+        if not self.ensemble_config:
+            raise ValueError("No ensemble config loaded")
+
+        # Generate session if needed
+        if not hasattr(self.ensemble_config, "session_id"):
+            self.ensemble_config.initialize_session(
+                acquisition_path=acquisition_path,
+                acquisition_name=acquisition_name,
+            )
+
+        # Save configs to data_dir if configured
+        if self.config.data_dir is not None:
+            session = self.ensemble_config.session
+            assert session is not None
+            timestamp = session.acquisition_start_time.strftime(
+                FORMAT_DATETIME_FOR_FILENAME
+            )
+            acq_dir = Path(self.config.data_dir) / acquisition_path
+            acq_dir.mkdir(parents=True, exist_ok=True)
+            self.config_to_file(
+                filepath=acq_dir
+                / f"{acquisition_name}.rce.conductor.{timestamp}.ensemble.yaml",
+                conductor_filepath=acq_dir
+                / f"{acquisition_name}.rce.conductor.{timestamp}.cfg.yaml",
+            )
+            self._logger.info(f"Configs saved to {acq_dir}")
+
+        # Get agent-specific requests and execute concurrently
+        async def init_all():
+            tasks = []
+            for _, agent in self.agents.items():
+                acquisition_request = self.ensemble_config.get_agent_request(
+                    agent.connection.name
+                )
+                tasks.append(
+                    agent.initialize_acquisition(acquisition_request.to_dict())
+                )
+
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+
+            output = {}
+            for (_, agent), result in zip(self.agents.items(), results, strict=False):
+                output[agent.connection.name] = (
+                    result if not isinstance(result, Exception) else False
+                )
+
+            return output
+
+        assert self._loop is not None
+        future = asyncio.run_coroutine_threadsafe(init_all(), self._loop)
+        return future.result(timeout=30.0)
+
+    def start_preview(self) -> dict[str, bool]:
+        """Start preview on all agents."""
+        return self._execute_concurrent("start_preview")
+
+    def start_recording(self) -> dict[str, bool]:
+        """Start recording on all agents."""
+        return self._execute_concurrent("start_recording")
+
+    # def stop_acquisition(self) -> dict[str, bool]:
+    #     """Stop all operations on all agents (unified stop)."""
+    #     return self._execute_concurrent("stop")
+    def stop_acquisition(self) -> dict[str, bool]:
+        """Stop all operations on all agents (unified stop)."""
+        # Get acquisition UUID from session if available
+        acquisition_uuid = None
+        if self.ensemble_config:
+            session = getattr(self.ensemble_config, "session", None)
+            if session:
+                acquisition_uuid = getattr(session, "acquisition_uuid", None)
+
+        # Pass the UUID to all agents
+        return self._execute_concurrent("stop", acquisition_uuid=acquisition_uuid)
+
+    # def reset_all_agents(self) -> dict[str, bool]:
+    #     """Force reset all agents - stops any stuck acquisitions."""
+    #     self._logger.warning("Forcing reset on all agents")
+    #     return self._execute_concurrent("reset")
+
+    # Monitoring
+
+    def acquisition_status(self) -> dict[str, dict[str, Any]]:
+        """Get acquisition status from all agents."""
+        return self._execute_concurrent("get_acquisition_status")
+
+    def agent_status(self) -> list[AgentStatusResponse]:
+        """Get status from all agents as structured responses."""
+        results = self._execute_concurrent("get_agent_status")
+
+        responses = []
+        for agent_name, result in results.items():
+            if isinstance(result, dict) and "error" in result:
+                responses.append(
+                    AgentStatusResponse(
+                        agent_name=agent_name,
+                        ok=False,
+                        error=result["error"],
+                        timestamp=datetime.now(),
+                    )
+                )
+            else:
+                responses.append(
+                    AgentStatusResponse(
+                        agent_name=agent_name,
+                        ok=True,
+                        status=result,
+                        timestamp=datetime.now(),
+                    )
+                )
+
+        return responses
+
+    def agent_status_cached(self) -> bool:
+        """Check if all agents are healthy based on cached status."""
+        with self._lock:
+            return all(agent.connection.ok for agent in self.agents.values())
+
+    def get_agent_by_name(self, agent_name: str) -> AgentClient | None:
+        """Find agent by name."""
+        for _, agent in self.agents.items():
+            if agent.connection.name == agent_name:
+                return agent
+        return None
+
+    # Background tasks
+
+    async def _task_for_heartbeat(self, agent: AgentClient):
+        """Background heartbeat for one agent."""
+        interval = getattr(self.config, "heartbeat_interval", 5.0)
+
+        while not self._shutdown_event.is_set():
+            try:
+                await agent.is_online()
+            except Exception as e:
+                self._logger.error(f"Heartbeat error for {agent.connection.name}: {e}")
+
+            try:
+                await asyncio.wait_for(self._shutdown_event.wait(), timeout=interval)
+                break
+            except asyncio.TimeoutError:
+                continue
+
+    async def _task_for_recording_limits(self):
+        """Background task to enforce recording limits."""
+        max_duration = getattr(self.config, "max_recording_duration_sec", None)
+        if not max_duration:
+            return
+
+        check_interval = getattr(self.config, "heartbeat_interval", 5.0)
+        warned = False
+
+        while not self._shutdown_event.is_set():
+            try:
+                session = getattr(self.ensemble_config, "session", None)
+                start_time = getattr(session, "acquisition_start_time", None)
+
+                if start_time:
+                    elapsed = (datetime.now() - start_time).total_seconds()
+                    remaining = max_duration - elapsed
+
+                    if elapsed >= max_duration:
+                        self._logger.warning(
+                            f"Max recording duration exceeded: "
+                            f"{elapsed:.1f}s / {max_duration}s. Stopping all agents."
+                        )
+                        # Get acquisition UUID
+                        acquisition_uuid = getattr(session, "acquisition_uuid", None)
+                        await asyncio.gather(
+                            *[
+                                agent.stop(acquisition_uuid=acquisition_uuid)
+                                for agent in self.agents.values()
+                            ],
+                            return_exceptions=True,
+                        )
+                        break
+                    elif elapsed >= max_duration * 0.9 and not warned:
+                        self._logger.warning(
+                            "90% of max recording duration reached: "
+                            f"{elapsed:.1f}s / {max_duration}s "
+                            f"({remaining:.1f}s remaining)"
+                        )
+                        warned = True
+            except Exception as e:
+                self._logger.error(f"Error checking recording limits: {e}")
+
+            try:
+                await asyncio.wait_for(
+                    self._shutdown_event.wait(), timeout=check_interval
+                )
+                break
+            except asyncio.TimeoutError:
+                continue

@@ -1,0 +1,282 @@
+---
+- name: Provision Raspberry Pi fleet
+  hosts: rpis
+  become: yes
+  vars:
+    required_python_version: "3.11"
+
+    # Path to rpi-camera-ensemble package directory (relative to this playbook)
+    local_package_dir: ".."
+
+    remote_package_dir: "/opt/rce"
+    app_venv: "/opt/rce/venv"
+    service_name: "rce-agent"
+    app_user: "pi"
+    data_dir: "/data"
+
+    # pigpio source version — only used when ttl_library == 'pigpio'
+    pigpio_version: "79"
+    pigpio_build_dir: "/tmp/pigpio-{{ pigpio_version }}"
+
+  tasks:
+
+    - name: Get installed Python version
+      command: python3 -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
+      register: python_ver
+      changed_when: false
+
+    - name: Fail if Python too old
+      fail:
+        msg: "Python {{ python_ver.stdout }} found, need >= {{ required_python_version }}"
+      when: python_ver.stdout is version(required_python_version, '<')
+
+    - name: Check camera_auto_detect in boot config
+      command: grep -E "^camera_auto_detect\s*=\s*1" /boot/firmware/config.txt
+      register: camera_config_check
+      changed_when: false
+      ignore_errors: yes
+
+    - name: Warn if camera interface may not be enabled
+      debug:
+        msg: >
+          WARNING: camera_auto_detect=1 not found in /boot/firmware/config.txt.
+          Run 'sudo raspi-config' -> Interface Options -> Camera to enable it, then reboot.
+      when: camera_config_check.rc != 0
+
+    - name: Check GPIO character device is present
+      stat:
+        path: /dev/gpiochip0
+      register: gpiochip_stat
+
+    - name: Fail if GPIO device is absent
+      fail:
+        msg: "/dev/gpiochip0 not found. Enable GPIO via raspi-config -> Interface Options -> GPIO."
+      when: not gpiochip_stat.stat.exists
+
+    - name: Update apt cache and upgrade all packages
+      apt:
+        update_cache: yes
+        upgrade: dist
+
+    - name: Install system packages (common)
+      apt:
+        name:
+          - python3-venv
+          - python3-pip
+          - rsync
+          - rpicam-apps
+          - gpiod
+          - python3-picamera2
+        state: present
+
+    - name: Install lgpio system dependency (libgpiod2)
+      apt:
+        name: libgpiod2
+        state: present
+      when: ttl_library == 'lgpio'
+
+    - name: Install pigpio build dependencies
+      apt:
+        name:
+          - build-essential
+          - python3-setuptools
+        state: present
+      when: ttl_library == 'pigpio'
+
+    - name: Verify rpicam-hello is on PATH
+      command: which rpicam-hello
+      register: rpicam_check
+      changed_when: false
+      failed_when: rpicam_check.rc != 0
+
+    - name: Verify gpiodetect is on PATH
+      command: which gpiodetect
+      register: gpiodetect_check
+      changed_when: false
+      failed_when: gpiodetect_check.rc != 0
+
+    - name: Check if pigpiod already installed
+      stat:
+        path: /usr/local/bin/pigpiod
+      register: pigpiod_stat
+      when: ttl_library == 'pigpio'
+
+    - name: Download pigpio v{{ pigpio_version }} source
+      get_url:
+        url: "https://github.com/joan2937/pigpio/archive/refs/tags/v{{ pigpio_version }}.tar.gz"
+        dest: "/tmp/pigpio-v{{ pigpio_version }}.tar.gz"
+      when: ttl_library == 'pigpio' and not pigpiod_stat.stat.exists
+
+    - name: Extract pigpio source
+      unarchive:
+        src: "/tmp/pigpio-v{{ pigpio_version }}.tar.gz"
+        dest: /tmp/
+        remote_src: yes
+      when: ttl_library == 'pigpio' and not pigpiod_stat.stat.exists
+
+    - name: Build pigpio
+      command: make
+      args:
+        chdir: "{{ pigpio_build_dir }}"
+      when: ttl_library == 'pigpio' and not pigpiod_stat.stat.exists
+
+    - name: Install pigpio (make install)
+      command: make install
+      args:
+        chdir: "{{ pigpio_build_dir }}"
+      when: ttl_library == 'pigpio' and not pigpiod_stat.stat.exists
+
+    - name: Refresh shared library cache after pigpio install
+      command: ldconfig
+      when: ttl_library == 'pigpio' and not pigpiod_stat.stat.exists
+
+    - name: Deploy pigpiod systemd service
+      template:
+        src: templates/pigpiod.service.j2
+        dest: /etc/systemd/system/pigpiod.service
+        owner: root
+        group: root
+        mode: "0644"
+      when: ttl_library == 'pigpio'
+
+    - name: Enable and start pigpiod daemon
+      systemd:
+        name: pigpiod
+        enabled: yes
+        state: started
+        daemon_reload: yes
+      when: ttl_library == 'pigpio'
+
+    - name: Sync rpi-camera-ensemble package to remote
+      synchronize:
+        src: "{{ local_package_dir }}/"
+        dest: "{{ remote_package_dir }}/"
+        delete: yes
+        rsync_opts:
+          - "--exclude=__pycache__"
+          - "--exclude=*.pyc"
+          - "--exclude=.git"
+          - "--exclude=.venv"
+          - "--exclude=deploy"
+
+    - name: Ensure remote package dir is owned by app user
+      file:
+        path: "{{ remote_package_dir }}"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        recurse: yes
+
+    - name: Create virtualenv with system-site-packages
+      command: python3 -m venv --system-site-packages {{ app_venv }}
+      args:
+        creates: "{{ app_venv }}/bin/activate"
+      become_user: "{{ app_user }}"
+
+    - name: Install rpi-camera-ensemble with lgpio
+      pip:
+        name: "{{ remote_package_dir }}[agent,lgpio]"
+        virtualenv: "{{ app_venv }}"
+        state: present
+      become_user: "{{ app_user }}"
+      when: ttl_library == 'lgpio'
+
+    - name: Install rpi-camera-ensemble with pigpio
+      pip:
+        name: "{{ remote_package_dir }}[agent,pigpio]"
+        virtualenv: "{{ app_venv }}"
+        state: present
+      become_user: "{{ app_user }}"
+      when: ttl_library == 'pigpio'
+
+    - name: Detect boot config path
+      stat:
+        path: /boot/firmware/config.txt
+      register: boot_firmware_cfg
+
+    - name: Set boot_config_path fact
+      set_fact:
+        boot_config_path: "{{ '/boot/firmware/config.txt' if boot_firmware_cfg.stat.exists else '/boot/config.txt' }}"
+
+    - name: Add cma-512 to vc4-kms-v3d overlay line (Trixie+)
+      lineinfile:
+        path: "{{ boot_config_path }}"
+        regexp: '^(dtoverlay=vc4-kms-v3d(?!.*cma-512).*)$'
+        line: '\1,cma-512'
+        backrefs: yes
+      when: ansible_distribution_major_version | int >= 13
+      notify: Reboot required
+
+    - name: Set gpu_mem=512 (pre-Trixie)
+      lineinfile:
+        path: "{{ boot_config_path }}"
+        regexp: '^gpu_mem='
+        line: 'gpu_mem=512'
+        insertafter: EOF
+      when: ansible_distribution_major_version | int < 13
+      notify: Reboot required
+
+    - name: Deploy .inputrc with history search on arrow keys
+      copy:
+        dest: "/home/{{ app_user }}/.inputrc"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0644"
+        content: |
+          "\e[A":history-search-backward
+          "\e[B":history-search-forward
+
+    - name: Create .rce config directory
+      file:
+        path: "/home/{{ app_user }}/.rce"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0755"
+
+    - name: Deploy agent config
+      template:
+        src: templates/agent-config.j2
+        dest: "/home/{{ app_user }}/.rce/rce-agent.yaml"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0644"
+
+    - name: Create /data directory
+      file:
+        path: "{{ data_dir }}"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0755"
+
+    - name: Deploy rce-agent systemd service
+      template:
+        src: templates/rce-agent.service.j2
+        dest: "/etc/systemd/system/{{ service_name }}.service"
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart rce-agent
+
+    - name: Enable and start rce-agent service
+      systemd:
+        name: "{{ service_name }}"
+        enabled: yes
+        state: started
+
+  handlers:
+    - name: Reload systemd
+      systemd:
+        daemon_reload: yes
+
+    - name: Restart rce-agent
+      systemd:
+        name: "{{ service_name }}"
+        state: restarted
+
+    - name: Reboot required
+      debug:
+        msg: "Boot config was modified — reboot the Pi for GPU memory changes to take effect."

@@ -1,0 +1,40 @@
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+
+from rpi_camera_ensemble.agent.agent_api_interface import AgentAPIInterface
+from rpi_camera_ensemble.config.agent import AgentConfig
+from rpi_camera_ensemble.config.api_models import AgentStatusResponse
+
+
+def get_agent_interface(request: Request) -> AgentAPIInterface:
+    return request.app.state.agent_interface
+
+
+agent_router = APIRouter(prefix="/agent", tags=["agent"])
+
+
+@agent_router.get("/status", response_model=AgentStatusResponse)
+def get_status(
+    agent: AgentAPIInterface = Depends(get_agent_interface),
+):
+    """Get the status of the agent."""
+    return agent.agent_status
+
+
+@agent_router.get("/config", response_model=AgentConfig)
+def get_agent_config(
+    agent: AgentAPIInterface = Depends(get_agent_interface),
+):
+    """Get the configuration of the agent."""
+    return agent.agent_config
+
+
+@agent_router.get("/logs", response_model=dict)
+def get_logs(
+    agent: AgentAPIInterface = Depends(get_agent_interface),
+    limit: int | None = Query(None, ge=0),
+):
+    """Get the logs of the agent."""
+    try:
+        return agent.agent_logs(limit=limit)
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))

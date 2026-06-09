@@ -1,0 +1,54 @@
+settings:
+  max_recording_duration_sec: 10800.0
+agents:
+  test1:
+    api_url: http://test.test
+    camera_config:
+      description: ''
+      min_warmup_before_recording: 2.0
+      freeze_camera_controls_before_recording: true
+      preview_stream_enabled: true
+      backend: picamera2
+      picamera2:
+        resolution:
+        - 960
+        - 720
+        framerate: 100
+        pixel_format: YUV420
+        video_config:
+          transform:
+            vflip: false
+            hflip: false
+          buffer_count: 24
+          encode: main
+        preview_stream:
+          pixel_format: YUV420
+          resolution:
+          - 640
+          - 480
+          quality: 70
+          host: 0.0.0.0
+          port: 8001
+          endpoint: /stream.mjpg
+          max_framerate: 20
+        controls:
+          AeEnable: true
+          AwbEnable: true
+          AeExposureMode: 1
+          NoiseReductionMode: 1
+          Saturation: 0
+        encoder_type: h264_ttl
+        encoder_params:
+          bitrate: 10000000
+          repeat: true
+      ttl:
+        library: lgpio
+        gpiochip: 0
+        out_pin: 8
+        in_pin: 16
+        out_duration_us: 1000
+session:
+  acquisition_path: _test_subject/_test_subject__test_acq
+  acquisition_name: _test_subject__test_acq__basename
+  acquisition_uuid: 6b93e597-0d22-4adf-a6c9-eb17c674989b
+  acquisition_start_time: '2025-12-03T11:08:33.997619'

@@ -1,0 +1,54 @@
+settings:
+  max_recording_duration_sec: 10800.0
+agents:
+  cam01:
+    api_url: http://192.168.1.131:8876/api/v1
+    camera_config:
+      description: top
+      min_warmup_before_recording: 2.0
+      freeze_camera_controls_before_recording: true
+      preview_stream_enabled: true
+      backend: picamera2
+      picamera2:
+        resolution: [960, 720]
+        framerate: 100
+        pixel_format: YUV420
+        encoder_type: h264_ttl
+        encoder_params:
+          bitrate: 10000000
+          repeat: true
+          iperiod: 30
+      ttl:
+        library: lgpio
+        gpiochip: 0
+        out_pin: 25
+        in_pin: 23
+        out_duration_us: 1000
+  cam02:
+    api_url: http://192.168.1.132:8876/api/v1
+    camera_config:
+      description: left
+      min_warmup_before_recording: 2.0
+      freeze_camera_controls_before_recording: true
+      preview_stream_enabled: true
+      backend: picamera2
+      picamera2:
+        resolution: [960, 720]
+        framerate: 100
+        pixel_format: YUV420
+        encoder_type: h264_ttl
+        encoder_params:
+          bitrate: 10000000
+          repeat: true
+          iperiod: 30
+      ttl:
+        library: lgpio
+        gpiochip: 0
+        out_pin: 25
+        in_pin: 23
+        out_duration_us: 1000
+session:
+  acquisition_path: /tmp/rce_test_data/t000_test__20260101_120000_000000__fixedsubjects
+  acquisition_name: t000_test__20260101_120000_000000__fixedsubjects
+  acquisition_uuid: 379db3cd-eb1d-4861-bd0f-676625fe9343
+  acquisition_start_time: '2026-01-01T12:00:00.000000'

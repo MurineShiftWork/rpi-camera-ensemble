@@ -1,0 +1,18 @@
+[Unit]
+Description=RCE Agent (rpi-camera-ensemble)
+After=network.target{% if ttl_library == 'pigpio' %} pigpiod.service{% endif %}
+
+{% if ttl_library == 'pigpio' %}
+Requires=pigpiod.service
+{% endif %}
+
+[Service]
+User={{ app_user }}
+ExecStart={{ app_venv }}/bin/rce-agent run --config /home/{{ app_user }}/.rce/rce-agent.yaml
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

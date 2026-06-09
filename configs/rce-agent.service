@@ -1,0 +1,16 @@
+# /etc/systemd/system/rce-agent.service
+# Example systemd service file — use deploy/templates/rce-agent.service.j2 for Ansible deployment.
+[Unit]
+Description=RCE Camera Agent
+After=network.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi
+ExecStart=/opt/rce/venv/bin/rce-agent run --config /home/pi/.rce/rce-agent.yaml
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,9 @@
+# TTL library to install on each Pi.
+# lgpio  — default, works on RPi 4 + RPi 5, pip-installable, no daemon (recommended)
+# pigpio — legacy, RPi 4 only, requires build from source and pigpiod daemon
+ttl_library: lgpio
+
+# gpiochip device number
+#   RPi 4: 0  (/dev/gpiochip0)
+#   RPi 5: 4  (/dev/gpiochip4, RP1 southbridge)
+gpiochip: 0

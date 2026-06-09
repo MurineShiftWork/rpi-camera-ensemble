@@ -1,0 +1,346 @@
+import threading
+import time
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from pprint import pformat
+
+try:
+    from libcamera import Transform
+    from picamera2 import Picamera2
+    from picamera2.encoders import H264Encoder, JpegEncoder
+    from picamera2.outputs import FileOutput
+
+    from rpi_camera_ensemble.acquisition.camera.picamera2_encoder import (
+        TimestampH264Encoder,
+    )
+except ImportError as _err:
+    raise ImportError(
+        "picamera2 is required for PiCamera2Impl. "
+        "Please install it via 'pip install picamera2'."
+    ) from _err
+
+from rpi_camera_ensemble.acquisition.camera.base import BaseCamera
+from rpi_camera_ensemble.acquisition.camera.picamera2_encoder import EncoderFactory
+from rpi_camera_ensemble.acquisition.camera.picamera2_streaming import (
+    StreamingHandler,
+    StreamingOutput,
+    StreamingServer,
+)
+from rpi_camera_ensemble.config._mixin import ConfigMixin
+from rpi_camera_ensemble.config.camera.camera import CameraStatus
+from rpi_camera_ensemble.config.camera.picamera2_impl import (
+    Picamera2Params,
+    Picamera2ParamsToFreeze,
+    Picamera2VideoEncoder,
+)
+
+
+class Picamera2Impl(BaseCamera):
+    """PiCamera2 backend implementation."""
+
+    camera_start_time: datetime | None = None
+
+    camera: Picamera2 | None = None
+    encoder: H264Encoder | None = None
+    output: FileOutput | None = None
+
+    # Streaming components
+    streaming_output: StreamingOutput | None = None
+    streaming_server: StreamingServer | None = None
+    streaming_server_thread: threading.Thread | None = None
+    streaming_encoder: JpegEncoder | None = None
+
+    def __init__(
+        self,
+        config: Picamera2Params,
+        pre_encoder_callback: Callable[[float], None] | None = None,
+        **kwargs,
+    ):
+        """"""
+        # NOTE: could add camera.pre_callback overwrite here for debugging
+        # pre_encoder_callback only in Impl class as is specific to backend encoder implementation  # noqa: E501
+        self.pre_encoder_callback: Callable[[float], None] | None = pre_encoder_callback
+        super().__init__(config=config, **kwargs)
+
+    def _initialize_hardware(self):
+        """Initialize PiCamera2 hardware and apply settings."""
+        # Grab camera resource
+        self.camera = Picamera2()
+
+        camera_settings = self.config.picamera2
+        resolution = camera_settings.resolution
+        framerate = camera_settings.framerate
+        pixel_format = camera_settings.pixel_format
+        # Resolve config args into camera config
+        # - FrameDurationLimits
+        frame_duration_limits = int(1e6 / framerate)
+
+        # - libcamera.Transform <- self.config.picamera2.video_config.transform
+        transform_settings = camera_settings.video_config.transform
+        if transform_settings.get("hflip") and transform_settings.get("vflip"):
+            transform = Transform(hflip=1, vflip=1)
+        elif transform_settings.get("hflip"):
+            transform = Transform(hflip=1, vflip=0)
+        elif transform_settings.get("vflip"):
+            transform = Transform(hflip=0, vflip=1)
+        else:
+            transform = None
+
+        # Assemble video config
+        video_config_controls = camera_settings.controls.model_dump()
+        video_config_controls["FrameDurationLimits"] = (
+            frame_duration_limits,
+            frame_duration_limits,
+        )
+        video_config_args = {
+            "buffer_count": camera_settings.video_config.buffer_count,
+            "controls": video_config_controls,
+            "main": {"size": resolution, "format": pixel_format},
+            # "raw": {"format": "SRGGB8"},
+            # FIXME: make configurable as raw_pixel_format="SRGGB8"
+        }
+        if transform is not None:
+            video_config_args["transform"] = transform
+        if self.config.preview_stream_enabled:
+            video_config_args["lores"] = {
+                "size": camera_settings.preview_stream.resolution,
+                "format": camera_settings.preview_stream.pixel_format,
+            }
+
+        video_config = self.camera.create_video_configuration(**video_config_args)
+
+        # Configure camera
+        self.camera.configure(camera_config=video_config)
+        # self.camera.set_controls(camera_settings.controls.model_dump())
+        self.logger.info(
+            f"Setting controls: {pformat(camera_settings.controls.model_dump())}"
+        )
+
+        self.camera_start_time = datetime.now()
+        self.camera.start()
+
+    def _start_preview_impl(self) -> bool:
+        """Start preview with MJPEG streaming server."""
+        if not self.camera:
+            return False
+
+        if (
+            not hasattr(self.config.picamera2, "preview_stream")
+            or not self.config.preview_stream_enabled
+        ):
+            return False
+
+        # if is already previewing, do nothing
+        if self.status == CameraStatus.PREVIEWING:
+            return True
+
+        # Setup streaming components
+        preview_stream_config = self.config.picamera2.preview_stream
+        self.streaming_output = StreamingOutput()
+        self.streaming_server = StreamingServer(
+            (preview_stream_config.host, preview_stream_config.port),
+            StreamingHandler,
+            streaming_output=self.streaming_output,
+            stream_config={},
+        )
+
+        # Start server thread
+        self.streaming_server_thread = threading.Thread(
+            target=self.streaming_server.serve_forever
+        )
+        self.streaming_server_thread.daemon = True
+
+        self.streaming_server_thread.start()
+
+        # Start JPEG encoder on lores output
+        self.streaming_encoder = JpegEncoder(q=preview_stream_config.quality)
+        self.camera.start_recording(
+            encoder=self.streaming_encoder,
+            output=FileOutput(self.streaming_output),
+            name="lores",
+        )
+
+        return True
+
+    def _start_recording_impl(
+        self,
+        video_path: str | Path,
+        ttl_out_path: str | Path | None = None,
+    ) -> bool:
+        """Start H.264 recording to file."""
+        if not self.camera or not self.camera_start_time is not None:
+            return False
+
+        # Wait at least min warmup > (now - timedelta camera start time)
+        time_since_camera_start = (
+            datetime.now() - self.camera_start_time
+        ).total_seconds()
+        if (
+            self.config.min_warmup_before_recording is not None
+            and self.config.min_warmup_before_recording > time_since_camera_start
+        ):
+            wait_time = (
+                self.config.min_warmup_before_recording - time_since_camera_start
+            )
+            self.logger.info(f"Waiting for camera warmup for {wait_time} seconds")
+            time.sleep(wait_time)
+
+        # freeze controls for Ae/Awb/ExposureTime
+        if self.config.freeze_camera_controls_before_recording:
+            control_values_current = self._get_metadata_impl()
+            control_values_frozen = {}
+            control_values_changed = {}
+            for name, override_value in Picamera2ParamsToFreeze().model_dump().items():
+                if override_value is not None:
+                    # user override
+                    new_value = override_value
+                else:
+                    # use current if available
+                    if name in control_values_current:
+                        new_value = control_values_current[name][2]
+                    else:
+                        continue  # skip unknown controls
+
+                control_values_frozen[name] = new_value
+
+                # Detect changes only if the control exists currently
+                if name in control_values_current:
+                    current_value = control_values_current[name][2]
+                    if new_value != current_value:
+                        control_values_changed[name] = {
+                            "from": current_value,
+                            "to": new_value,
+                        }
+                else:
+                    # New control not present in current list
+                    control_values_changed[name] = {"from": None, "to": new_value}
+
+            # Apply frozen controls
+            self.camera.set_controls(control_values_frozen)
+
+            # Logging
+            if control_values_changed:
+                self.logger.info(
+                    "Freezing camera controls (changed values):\n%s",
+                    pformat(control_values_changed),
+                )
+            else:
+                self.logger.info("Freezing camera controls (no values changed).")
+
+            self.logger.debug(
+                "Final frozen control set applied:\n%s", pformat(control_values_frozen)
+            )
+
+        # main output encoder
+        camera_settings = self.config.picamera2
+        framerate = camera_settings.framerate
+        use_ttl_encoder = (
+            camera_settings.encoder_type == Picamera2VideoEncoder.H264_TTL
+            and self.pre_encoder_callback is not None
+            and ttl_out_path is not None
+        )
+
+        if use_ttl_encoder:
+            self.logger.info(f"Using TTL encoder with timestamp path: {ttl_out_path}")
+            self.encoder = EncoderFactory.create(
+                encoder=camera_settings.encoder_type,
+                pre_encode_callback=self.pre_encoder_callback,
+                timestamp_save_path=ttl_out_path,
+                instance_name=self.instance_name,
+                framerate=framerate,
+                **camera_settings.encoder_params.model_dump(),
+            )
+
+        elif camera_settings.encoder_type == Picamera2VideoEncoder.H264:
+            # Warn about incomplete TTL configuration
+            if self.pre_encoder_callback is not None and ttl_out_path is None:
+                self.logger.warning(
+                    "TTL callback present but no timestamp path"
+                    " - using standard encoder"
+                )
+            elif ttl_out_path is not None:
+                self.logger.warning(
+                    "Timestamp path provided but no callback"
+                    f" - ignoring: {ttl_out_path}"
+                )
+
+            self.encoder = H264Encoder(
+                framerate=framerate,
+                **camera_settings.encoder_params.model_dump(),
+            )
+
+        else:
+            supported = [e.value for e in Picamera2VideoEncoder]
+            raise NotImplementedError(
+                f"Encoder '{camera_settings.encoder_type}' not supported. "
+                f"Available: {supported}"
+            )
+
+        # Make output for video
+        self.output = FileOutput(file=str(video_path))
+
+        # Start recording on main output
+        self.camera.start_recording(
+            encoder=self.encoder, output=self.output, name="main"
+        )
+
+        return True
+
+    def _stop_impl(self) -> bool:
+        """Stop recording and cleanup encoder."""
+        if not self.camera:
+            return True
+
+        self.camera.stop_recording()
+
+        if self.pre_encoder_callback is not None and isinstance(
+            self.encoder, TimestampH264Encoder
+        ):
+            # save_timestamps is specific to TimestampH264Encoder
+            self.encoder.save_timestamps()
+
+        # Stop preview streaming server
+        if self.streaming_server:
+            self.streaming_server.shutdown()
+        if self.streaming_server_thread:
+            self.streaming_server_thread.join(timeout=1)
+
+        self.streaming_output = None
+        self.streaming_server = None
+        self.streaming_server_thread = None
+
+        return True
+
+    def _cleanup_impl(self):
+        """Cleanup PiCamera2 resources."""
+        # Stop preview/recording
+        self._stop_impl()
+
+        # Stop camera & close it
+        if self.camera:
+            self.camera.stop()
+            self.camera.close()
+
+            # TODO: debug what is safe to drop here
+            time.sleep(0.1)
+            # self.camera = None
+            # self.encoder.stop()
+            if self.output is not None:
+                self.output.close()
+
+            time.sleep(0.1)  # allow libcamera to cleanup
+            self.camera = None
+            self.encoder = None  # del triggers saving ttl out timestamps
+            self.output = None
+
+    def _get_metadata_impl(self, as_dict: bool = False) -> dict:
+        """Get current camera control settings for metadata."""
+        if self.camera:
+            try:
+                obj = self.camera.camera_controls.copy()
+                ser = ConfigMixin._serialize_types(obj=obj)
+                return ser.model_dump() if as_dict else ser
+            except (AttributeError, RuntimeError, KeyError):
+                return {}
+        return {}

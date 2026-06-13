@@ -114,12 +114,18 @@ docs = [
 # ---------------------------------------------------------------------------
 
 [tool.uv]
-# Resolve per-platform so ARM-only deps (picamera2, python-prctl) are not
-# built on x86 CI runners.
+# Resolve per-platform so ARM-only deps (picamera2) are not considered
+# for x86 CI runners.
 environments = [
     "platform_machine == 'aarch64'",
     "platform_machine != 'aarch64'",
 ]
+
+[[tool.uv.dependency-metadata]]
+# python-prctl has no pre-built wheels and requires libcap headers to build.
+# Provide static metadata so uv can resolve it without compiling on x86.
+name = "python-prctl"
+requires-dist = []
 
 [tool.commitizen]
 name = "cz_conventional_commits"

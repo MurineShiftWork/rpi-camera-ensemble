@@ -51,6 +51,17 @@ theme:
 repo_name: MurineShiftWork/rpi-camera-ensemble
 repo_url: https://github.com/MurineShiftWork/rpi-camera-ensemble
 
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          options:
+            docstring_style: google
+            show_root_heading: true
+            show_source: false
+            show_submodules: false
+
 nav:
   - Home: index.md
   - Tutorial:
@@ -58,3 +69,4 @@ nav:
       - RPi Camera CLI: tutorial/rpi_camera_cli.md
       - RPi Config: tutorial/rpi_config.md
       - Session Reader: tutorial/session_reader.md
+  - API Reference: api.md

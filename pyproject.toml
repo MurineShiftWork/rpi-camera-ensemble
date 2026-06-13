@@ -78,7 +78,7 @@ conductor = [
 agent = [
     "fastapi",
     "uvicorn[standard]",
-    "picamera2",
+    "picamera2; platform_machine == 'aarch64'",
 ]
 lgpio = [
     "lgpio",

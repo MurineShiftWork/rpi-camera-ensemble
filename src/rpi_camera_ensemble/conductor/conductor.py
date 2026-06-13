@@ -16,7 +16,15 @@ from rpi_camera_ensemble.utils.log import setup_logging_to_files
 
 
 class Conductor:
-    """Coordinator managing multiple AgentClients."""
+    """Central coordinator that manages an ensemble of remote AgentClients.
+
+    Runs a background asyncio event loop in a daemon thread and dispatches
+    HTTP commands concurrently to all registered agents. Intended to run on
+    the acquisition machine, not on the Raspberry Pis.
+
+    Use as a context manager to ensure clean shutdown, or call
+    ``start()`` / ``stop()`` explicitly.
+    """
 
     def __init__(
         self,
@@ -77,9 +85,10 @@ class Conductor:
     def from_acquisition_config(
         cls, config: ConductorConfig, ensemble_config: EnsembleAcquisitionConfig
     ) -> "Conductor":
-        """
-        Create conductor from acquisition configuration.
-        Verifies agent connectivity before returning.
+        """Create a Conductor, start background services, and verify agent connectivity.
+
+        Convenience factory equivalent to calling ``__init__``, ``start()``,
+        and ``setup_agents()`` in sequence.
         """
         conductor = cls(config, ensemble_config)
 
@@ -89,7 +98,11 @@ class Conductor:
         return conductor
 
     def setup_agents(self):
-        """Creat & verify agents from ensemble configuration."""
+        """Create AgentClient objects and verify network reachability for each agent.
+
+        Reads ``self.ensemble_config.agents`` and raises ``ConnectionError`` for
+        any agent that does not respond within 5 seconds.
+        """
         if not self.ensemble_config:
             raise ValueError("No ensemble config loaded")
 
@@ -125,7 +138,7 @@ class Conductor:
         self._logger.info(f"Agent connections setup complete (n={len(self.agents)})")
 
     def to_acquisition_template(self) -> EnsembleAcquisitionConfig:
-        """Export current config as template (without session data)."""
+        """Return a deep copy of the ensemble config with session data stripped out."""
         if not self.ensemble_config:
             raise ValueError("No ensemble config loaded")
         return self.ensemble_config.model_copy(deep=True)
@@ -133,7 +146,7 @@ class Conductor:
     def config_to_file(
         self, filepath: str | Path, conductor_filepath: str | Path | None = None
     ):
-        """Save current session configuration to file(s)."""
+        """Save ensemble config to YAML; also saves conductor config if path given."""
         if not self.ensemble_config:
             raise ValueError("No ensemble config to save")
         self.ensemble_config.to_session_metadata_yaml(filepath)
@@ -151,7 +164,7 @@ class Conductor:
         self.stop()
 
     def start(self):
-        """Start background async services."""
+        """Start the background event loop, HTTP session, and monitoring tasks."""
         self._logger.info("Starting background services...")
 
         self._loop = asyncio.new_event_loop()
@@ -200,7 +213,7 @@ class Conductor:
         self._logger.debug(f"Started {len(self._background_tasks)} background tasks")
 
     def stop(self):
-        """Stop background async services and cleanup all agents."""
+        """Stop all agents, cancel background tasks, and close the HTTP session."""
         self._logger.info("Shutting down...")
 
         # Signal shutdown to background tasks
@@ -292,7 +305,18 @@ class Conductor:
     def initialize_acquisition(
         self, acquisition_path: str | Path, acquisition_name: str
     ) -> dict[str, bool]:
-        """Initialize acquisition on all agents."""
+        """Send per-agent acquisition config to all agents without starting recording.
+
+        Generates a fresh session UUID, saves YAML configs to ``data_dir`` if
+        configured, and POSTs the per-agent request to each agent's init endpoint.
+
+        Args:
+            acquisition_path: Relative subdirectory for output files on each agent.
+            acquisition_name: Base name for all output files in this session.
+
+        Returns:
+            Mapping of agent name to ``True`` on success, ``False`` on failure.
+        """
         if not self.ensemble_config:
             raise ValueError("No ensemble config loaded")
 
@@ -346,18 +370,22 @@ class Conductor:
         return future.result(timeout=30.0)
 
     def start_preview(self) -> dict[str, bool]:
-        """Start preview on all agents."""
+        """Start camera preview on all agents (allows auto-exposure to settle)."""
         return self._execute_concurrent("start_preview")
 
     def start_recording(self) -> dict[str, bool]:
-        """Start recording on all agents."""
+        """Begin video recording and TTL emission on all agents concurrently."""
         return self._execute_concurrent("start_recording")
 
     # def stop_acquisition(self) -> dict[str, bool]:
     #     """Stop all operations on all agents (unified stop)."""
     #     return self._execute_concurrent("stop")
     def stop_acquisition(self) -> dict[str, bool]:
-        """Stop all operations on all agents (unified stop)."""
+        """Stop recording and preview on all agents; passes the session UUID as a guard.
+
+        Returns:
+            Mapping of agent name to ``True`` on clean stop, ``False`` otherwise.
+        """
         # Get acquisition UUID from session if available
         acquisition_uuid = None
         if self.ensemble_config:
@@ -376,11 +404,11 @@ class Conductor:
     # Monitoring
 
     def acquisition_status(self) -> dict[str, dict[str, Any]]:
-        """Get acquisition status from all agents."""
+        """Poll acquisition status from every agent and return raw response dicts."""
         return self._execute_concurrent("get_acquisition_status")
 
     def agent_status(self) -> list[AgentStatusResponse]:
-        """Get status from all agents as structured responses."""
+        """Poll status from all agents; return ``AgentStatusResponse`` objects."""
         results = self._execute_concurrent("get_agent_status")
 
         responses = []
@@ -407,12 +435,12 @@ class Conductor:
         return responses
 
     def agent_status_cached(self) -> bool:
-        """Check if all agents are healthy based on cached status."""
+        """Return ``True`` if the last heartbeat found all agents healthy (cached)."""
         with self._lock:
             return all(agent.connection.ok for agent in self.agents.values())
 
     def get_agent_by_name(self, agent_name: str) -> AgentClient | None:
-        """Find agent by name."""
+        """Return the ``AgentClient`` for ``agent_name``, or ``None`` if not found."""
         for _, agent in self.agents.items():
             if agent.connection.name == agent_name:
                 return agent

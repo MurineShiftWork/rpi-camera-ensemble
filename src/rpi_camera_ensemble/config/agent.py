@@ -6,7 +6,12 @@ from rpi_camera_ensemble.config._mixin import ConfigMixin
 
 
 class AgentConfig(ConfigMixin, BaseModel):
-    """Agent server configuration."""
+    """Configuration for the per-RPi agent process (API host, directories, logging).
+
+    Load from YAML with ``AgentConfig.from_yaml(path)`` or generate a template
+    with ``rce-agent config --to-template agent.yaml``.
+    The ``instance_name`` field must be unique across the ensemble (e.g. ``"rpi-01"``).
+    """
 
     instance_name: str
 

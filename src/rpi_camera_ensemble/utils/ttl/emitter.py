@@ -113,7 +113,14 @@ class LgpioTTLEmitter(TTLDataMixin, TTLEmitterBase):
 
 
 class TTLEmitter:
-    """Factory class for creating appropriate TTL emitter"""
+    """Factory: returns ``LgpioTTLEmitter`` or ``PigpioTTLEmitter`` per ``library``.
+
+    Args:
+        pin: GPIO pin number for the TTL output.
+        duration_us: Pulse width in microseconds.
+        library: ``"lgpio"`` (recommended) or ``"pigpio"`` (legacy).
+        **kwargs: Passed through to the backend - use ``gpiochip`` for RPi 5.
+    """
 
     _IMPLEMENTATIONS: dict[TTLLibrary | str, type[TTLEmitterBase]] = {
         "lgpio": LgpioTTLEmitter,

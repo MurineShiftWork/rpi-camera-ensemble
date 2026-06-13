@@ -28,7 +28,12 @@ mp.set_start_method("spawn", force=True)
 
 
 class Agent:
-    """RPi Camera Ensemble Agent"""
+    """Per-RPi process: hosts the FastAPI server and manages local camera acquisition.
+
+    Instantiate with an ``AgentConfig`` then call ``run_forever()`` to start the
+    HTTP API and block until a SIGTERM/SIGINT is received. Normally launched via
+    the ``rce-agent run`` CLI command rather than imported directly.
+    """
 
     def __init__(self, config: AgentConfig):
         self.config: AgentConfig = config

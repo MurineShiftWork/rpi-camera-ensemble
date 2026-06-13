@@ -31,7 +31,12 @@ class CameraStatus(str, Enum):
 
 
 class TTLParams(BaseModel):
-    """TTL trigger configuration."""
+    """GPIO pin and timing settings for TTL frame-sync pulses.
+
+    ``out_pin`` emits a pulse on every encoded frame; ``in_pin`` records edge
+    timestamps from an external trigger source. Set ``gpiochip=4`` on RPi 5
+    (RP1 southbridge) and ``gpiochip=0`` on RPi 4.
+    """
 
     library: TTLLibrary = TTLLibrary.LGPIO
     gpiochip: int = Field(default=0, ge=0)  # RPi 4: 0, RPi 5: 4
@@ -41,7 +46,12 @@ class TTLParams(BaseModel):
 
 
 class CameraConfig(ConfigMixin, BaseModel):
-    """Camera configuration (instance_name comes from dict key)."""
+    """Camera backend selection, warmup policy, and TTL sync settings for one agent.
+
+    The instance name is supplied by the ``agents`` dict key in
+    ``EnsembleAcquisitionConfig``. Defaults to ``picamera2`` backend with
+    auto-created ``Picamera2Params``.
+    """
 
     description: str = ""
 

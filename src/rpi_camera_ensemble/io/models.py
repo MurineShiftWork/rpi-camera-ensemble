@@ -10,7 +10,11 @@ T = TypeVar("T")
 
 
 class RCEFile(BaseModel, Generic[T]):
-    """Single file slot: path on disk, loaded data, load error."""
+    """Typed file slot tracking whether a session file is present, loaded, or errored.
+
+    ``available`` is set during discovery; ``loaded`` is populated after reading.
+    Use ``is_present``, ``is_loaded``, and ``has_error`` to branch on state.
+    """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
@@ -72,7 +76,10 @@ class TTLData(BaseModel):
 
 
 class ConductorData(BaseModel):
-    """File slots for the conductor component."""
+    """File slots for the conductor component of a session directory.
+
+    Contains ``cfg`` (conductor YAML) and ``ensemble`` (ensemble YAML with session).
+    """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
@@ -82,7 +89,11 @@ class ConductorData(BaseModel):
 
 
 class AgentData(BaseModel):
-    """File slots for a single rpi-N agent."""
+    """File slots for one agent in a session directory.
+
+    Slots: ``ttl_out`` (sensor timestamps), ``ttl_in`` (external trigger edges),
+    ``video_h264`` (raw H264 stream), plus debug metadata files.
+    """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 

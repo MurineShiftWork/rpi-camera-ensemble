@@ -96,20 +96,25 @@ class AcquisitionSession(ConfigMixin, BaseModel):
 
 
 class AcquisitionSettings(ConfigMixin, BaseModel):
-    """Reusable acquisition parameters."""
+    """Shared acquisition settings applied to every agent in the ensemble."""
 
     max_recording_duration_sec: float = Field(default=3600 * 3.0, ge=1, le=3600 * 24.0)
 
 
 class AgentAcquisitionConfig(ConfigMixin, BaseModel):
-    """Per-agent config with endpoint and camera."""
+    """Per-agent endpoint URL and camera configuration stored in the ensemble YAML."""
 
     api_url: str  # e.g. "http://192.0.2.111:8876/{API_PREFIX}"
     camera_config: CameraConfig
 
 
 class EnsembleAcquisitionConfig(ConfigMixin, BaseModel):
-    """Complete ensemble acquisition config."""
+    """Top-level ensemble config: shared settings plus per-agent acquisition configs.
+
+    Load from YAML with ``EnsembleAcquisitionConfig.from_yaml(path)``.
+    Call ``initialize_session()`` before ``Conductor.initialize_acquisition()`` to
+    attach a unique session UUID and start time.
+    """
 
     settings: AcquisitionSettings = Field(default_factory=AcquisitionSettings)
     agents: dict[str, AgentAcquisitionConfig]  # {instance_name: config}
@@ -126,14 +131,18 @@ class EnsembleAcquisitionConfig(ConfigMixin, BaseModel):
     def initialize_session(
         self, acquisition_path: str | Path, acquisition_name: str
     ) -> None:
-        """Generate fresh session before starting acquisition."""
+        """Attach a new ``AcquisitionSession`` (UUID + start time) to this config.
+
+        Must be called before ``Conductor.initialize_acquisition()`` if the session
+        was not already set.
+        """
         self.session = AcquisitionSession(
             acquisition_path=Path(acquisition_path),
             acquisition_name=acquisition_name,
         )
 
     def get_agent_request(self, instance_name: str) -> "AgentAcquisitionRequest":
-        """Extract request for specific agent."""
+        """Build the ``AgentAcquisitionRequest`` payload to POST to a named agent."""
         if instance_name not in self.agents:
             raise KeyError(f"Agent '{instance_name}' not in config")
         if self.session is None:

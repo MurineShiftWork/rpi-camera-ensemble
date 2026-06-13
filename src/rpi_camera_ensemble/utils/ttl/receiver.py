@@ -158,7 +158,13 @@ class LgpioTTLReceiver(TTLDataMixin, TTLReceiverBase):
 
 
 class TTLReceiver:
-    """Factory class for creating appropriate TTL receiver"""
+    """Factory: returns ``LgpioTTLReceiver`` or ``PigpioTTLReceiver`` per ``library``.
+
+    Args:
+        pin: GPIO pin number to monitor for incoming edges.
+        library: ``"lgpio"`` (recommended) or ``"pigpio"`` (legacy).
+        **kwargs: Passed through to the backend - use ``gpiochip`` for RPi 5.
+    """
 
     _IMPLEMENTATIONS: dict[str | TTLLibrary, type[TTLReceiverBase]] = {
         "lgpio": LgpioTTLReceiver,

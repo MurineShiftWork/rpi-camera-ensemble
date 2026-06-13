@@ -9,7 +9,12 @@ from rpi_camera_ensemble.utils import resolve_path
 
 
 class ConductorConfig(ConfigMixin, BaseModel):
-    """Conductor orchestration configuration."""
+    """Conductor-side orchestration settings (timeouts, heartbeat, logging, paths).
+
+    All fields have defaults so ``ConductorConfig()`` is a valid minimal config.
+    Pass ``log_dir`` and optionally ``data_dir`` to control where the conductor
+    writes logs and session YAML copies.
+    """
 
     # General
     conductor_uuid: UUID = Field(default_factory=uuid4)

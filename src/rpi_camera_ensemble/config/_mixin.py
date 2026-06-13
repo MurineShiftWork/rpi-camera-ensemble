@@ -29,9 +29,15 @@ if TYPE_CHECKING:
 
 
 class ConfigMixin:
-    """
-    Mixin for Pydantic models to add config file serialization.
-    Use with: class MyConfig(ConfigMixin, BaseModel)
+    """YAML serialization helpers for Pydantic config models.
+
+    Mix in alongside ``BaseModel``:
+
+        class MyConfig(ConfigMixin, BaseModel): ...
+
+    Provides ``from_yaml``, ``to_yaml``, ``to_dict``, and ``create_default_file``.
+    Path, UUID, datetime, and Enum values are automatically converted to
+    JSON-safe types during serialization.
     """
 
     def to_dict(self) -> dict[str, Any]:

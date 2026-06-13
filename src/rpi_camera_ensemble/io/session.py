@@ -100,7 +100,12 @@ def _slot_summary(component: ConductorData | AgentData) -> dict[str, dict]:
 
 
 class RCESession(BaseModel):
-    """Full RCE session: conductor + per-agent typed file slots."""
+    """Discovered and optionally loaded RCE session from a single output directory.
+
+    Use ``RCESession.from_directory(path)`` to scan for ``.rce.`` files and
+    load their contents. Access data via ``session.agents["rpi-N"].ttl_out.loaded``
+    or ``session.conductor.ensemble.loaded``.
+    """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 

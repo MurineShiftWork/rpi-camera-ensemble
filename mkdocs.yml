@@ -64,6 +64,8 @@ plugins:
 
 nav:
   - Home: index.md
+  - Getting Started: getting_started.md
+  - Usage: usage.md
   - Tutorial:
       - Dependencies: tutorial/dependencies.md
       - RPi Camera CLI: tutorial/rpi_camera_cli.md

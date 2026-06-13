@@ -166,3 +166,5 @@ dmypy.json
 
 # hatch-vcs generated version file — do not track
 src/*/_version.py
+site/
+uv.lock

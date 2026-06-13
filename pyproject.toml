@@ -78,7 +78,6 @@ conductor = [
 agent = [
     "fastapi",
     "uvicorn[standard]",
-    "picamera2; platform_machine == 'aarch64'",
 ]
 lgpio = [
     "lgpio",
@@ -91,6 +90,7 @@ rpigpio = [
 ]
 rpi = [
     "rpi-camera-ensemble[agent,lgpio]",
+    "picamera2; platform_machine == 'aarch64'",
 ]
 all = [
     "rpi-camera-ensemble[conductor,rpi]",

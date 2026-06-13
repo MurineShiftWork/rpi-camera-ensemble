@@ -99,6 +99,7 @@ dev = [
     "commitizen",
     "pytest>=8",
     "pytest-cov",
+    "httpx",
     "pre-commit",
     "mypy",
     "types-PyYAML",
@@ -135,6 +136,9 @@ version_files = ["VERSION"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--cov=src/rpi_camera_ensemble --durations=0"
+markers = [
+    "hardware: mark tests requiring RPi camera hardware",
+]
 
 # ---------------------------------------------------------------------------
 # Ruff

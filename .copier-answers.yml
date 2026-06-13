@@ -1,0 +1,14 @@
+# Changes here will be overwritten by Copier
+_commit: v0.8.5
+_src_path: gh:larsrollik/templatepy
+author_email: code@rollik.me
+author_name: Lars B. Rollik
+github_repo: rpi-camera-ensemble
+github_username: MurineShiftWork
+license_type: noncommercial
+private_repo_deps: false
+project_description: "RPi Camera Ensemble: central orchestration of video acquisition across multiple Raspberry Pi cameras."
+project_name: rpi-camera-ensemble
+project_slug: rpi_camera_ensemble
+python_requires: '3.10'
+year: '2025'

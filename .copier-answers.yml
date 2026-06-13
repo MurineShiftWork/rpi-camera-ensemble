@@ -12,3 +12,4 @@ project_name: rpi-camera-ensemble
 project_slug: rpi_camera_ensemble
 python_requires: '3.10'
 year: '2025'
+test_on_windows: false

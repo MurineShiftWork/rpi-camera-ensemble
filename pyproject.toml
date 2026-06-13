@@ -112,6 +112,14 @@ docs = [
 # Commitizen
 # ---------------------------------------------------------------------------
 
+[tool.uv]
+# Resolve per-platform so ARM-only deps (picamera2, python-prctl) are not
+# built on x86 CI runners.
+environments = [
+    "platform_machine == 'aarch64'",
+    "platform_machine != 'aarch64'",
+]
+
 [tool.commitizen]
 name = "cz_conventional_commits"
 version_provider = "commitizen"

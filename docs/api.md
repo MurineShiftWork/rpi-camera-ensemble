@@ -4,9 +4,19 @@
 
 ::: rpi_camera_ensemble.conductor.conductor.Conductor
 
+## Agent Client
+
+::: rpi_camera_ensemble.conductor.agent_client.AgentClient
+
+## Agent
+
+::: rpi_camera_ensemble.agent.agent.Agent
+
 ## Configuration
 
 ::: rpi_camera_ensemble.config.conductor.ConductorConfig
+
+::: rpi_camera_ensemble.config.agent.AgentConfig
 
 ::: rpi_camera_ensemble.config.acquisition.EnsembleAcquisitionConfig
 

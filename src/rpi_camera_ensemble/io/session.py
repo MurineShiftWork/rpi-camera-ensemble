@@ -3,7 +3,7 @@
 File naming convention:
     {anything}.rce.{component}.{timestamp}.{suffix}
 
-The prefix before .rce. is opaque to this module — only the namespace
+The prefix before .rce. is opaque to this module: only the namespace
 and extension parts are the rce package's concern.
 
 Usage:
@@ -57,7 +57,7 @@ _SLOTS: dict[str, _SlotSpec] = {
     "video.h264.mp4": _SlotSpec("agent", "video_mp4", None),
 }
 
-# Match any file containing the .rce. namespace — prefix is opaque.
+# Match any file containing the .rce. namespace: prefix is opaque.
 _FILE_RE: re.Pattern = re.compile(
     r"^.+\.rce\.(?P<component>conductor|rpi-[^.]+)"
     r"\.(?P<timestamp>\d{14})\.(?P<rest>.+)$"

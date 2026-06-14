@@ -10,7 +10,7 @@ from rpi_camera_ensemble.io import RCESession
 session = RCESession.from_directory("/data/recordings/experiment_001/")
 ```
 
-Files are discovered by the `.rce.` namespace pattern. The prefix before `.rce.` is opaque — only the namespace and extension matter.
+Files are discovered by the `.rce.` namespace pattern. The prefix before `.rce.` is opaque: only the namespace and extension matter.
 
 Pass `load=False` to discover files without reading them into memory:
 
@@ -47,7 +47,7 @@ qc.print_report()
 
 - Frame count, effective fps, interval jitter, dropped frames
 - H264 start-code header validity
-- ffprobe video metadata (codec, resolution, duration) — skipped if ffprobe is not installed
+- ffprobe video metadata (codec, resolution, duration): skipped if ffprobe is not installed
 - TTL-in pulse count
 
 And cross-agent:

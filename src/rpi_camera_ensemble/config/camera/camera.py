@@ -1,10 +1,5 @@
-import sys
-from enum import Enum
-
-if sys.version_info >= (3, 11):
-    from typing import Self
-else:
-    from typing_extensions import Self
+from enum import StrEnum
+from typing import Self
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -12,16 +7,16 @@ from rpi_camera_ensemble.config._mixin import ConfigMixin
 from rpi_camera_ensemble.config.camera.picamera2_impl import Picamera2Params
 
 
-class TTLLibrary(str, Enum):
+class TTLLibrary(StrEnum):
     LGPIO = "lgpio"
     PIGPIO = "pigpio"  # deprecated: unmaintained, broken on RPi 5
 
 
-class CameraBackend(str, Enum):
+class CameraBackend(StrEnum):
     PICAMERA2 = "picamera2"
 
 
-class CameraStatus(str, Enum):
+class CameraStatus(StrEnum):
     UNINITIALIZED = "uninitialized"
     INITIALIZED = "initialized"
     PREVIEWING = "previewing"

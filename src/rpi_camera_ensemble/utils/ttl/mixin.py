@@ -1,17 +1,8 @@
 import csv
 import logging
-import sys
+from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
-
-if sys.version_info >= (3, 11):
-    from enum import StrEnum
-else:
-    from enum import Enum
-
-    class StrEnum(str, Enum):
-        pass
-
 
 import numpy as np
 

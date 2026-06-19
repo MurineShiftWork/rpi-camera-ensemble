@@ -461,7 +461,7 @@ class Conductor:
             try:
                 await asyncio.wait_for(self._shutdown_event.wait(), timeout=interval)
                 break
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 continue
 
     async def _task_for_recording_limits(self):
@@ -512,5 +512,5 @@ class Conductor:
                     self._shutdown_event.wait(), timeout=check_interval
                 )
                 break
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 continue

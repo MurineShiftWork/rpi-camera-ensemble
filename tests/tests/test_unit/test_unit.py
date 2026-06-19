@@ -271,3 +271,69 @@ def test_session_missing_dir_raises():
 
     with pytest.raises(NotADirectoryError):
         RCESession.from_directory("/nonexistent/path")
+
+
+# ---------------------------------------------------------------------------
+# readers.load_session public entry point
+# ---------------------------------------------------------------------------
+
+
+def test_load_session_exported_from_top_level():
+    import rpi_camera_ensemble
+    from rpi_camera_ensemble.readers import load_session
+
+    assert rpi_camera_ensemble.load_session is load_session
+
+
+@pytest.mark.skipif(not FIXTURE_DIR.exists(), reason="fixtures not present")
+def test_load_session_returns_rce_session():
+    from rpi_camera_ensemble.io import RCESession
+    from rpi_camera_ensemble.readers import load_session
+
+    session = load_session(FIXTURE_DIR)
+    assert isinstance(session, RCESession)
+    assert len(session.agents) == 2
+    assert "cam01" in session.agents
+    assert "cam02" in session.agents
+
+
+@pytest.mark.skipif(not FIXTURE_DIR.exists(), reason="fixtures not present")
+def test_load_session_accepts_str_path():
+    from rpi_camera_ensemble.readers import load_session
+
+    session = load_session(str(FIXTURE_DIR))
+    assert len(session.agents) == 2
+
+
+@pytest.mark.skipif(not FIXTURE_DIR.exists(), reason="fixtures not present")
+def test_load_session_matches_from_directory():
+    from rpi_camera_ensemble.io import RCESession
+    from rpi_camera_ensemble.readers import load_session
+
+    via_reader = load_session(FIXTURE_DIR)
+    via_classmethod = RCESession.from_directory(FIXTURE_DIR)
+
+    assert via_reader.summary() == via_classmethod.summary()
+    assert set(via_reader.agents) == set(via_classmethod.agents)
+
+    reader_ttl = via_reader.agents["cam01"].ttl_out.loaded
+    direct_ttl = via_classmethod.agents["cam01"].ttl_out.loaded
+    assert reader_ttl is not None and direct_ttl is not None
+    assert reader_ttl.sensor_ts.shape == direct_ttl.sensor_ts.shape
+
+
+@pytest.mark.skipif(not FIXTURE_DIR.exists(), reason="fixtures not present")
+def test_load_session_load_false_no_data():
+    from rpi_camera_ensemble.readers import load_session
+
+    session = load_session(FIXTURE_DIR, load=False)
+    agent = session.agents["cam01"]
+    assert agent.ttl_out.is_present
+    assert not agent.ttl_out.is_loaded
+
+
+def test_load_session_missing_dir_raises():
+    from rpi_camera_ensemble.readers import load_session
+
+    with pytest.raises(NotADirectoryError):
+        load_session("/nonexistent/path")

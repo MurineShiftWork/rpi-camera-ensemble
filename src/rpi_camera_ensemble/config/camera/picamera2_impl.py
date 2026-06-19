@@ -1,16 +1,16 @@
-from enum import Enum
+from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
 # Enums
 
 
-class Picamera2StreamFormat(str, Enum):
+class Picamera2StreamFormat(StrEnum):
     MJPEG = "mjpeg"
     H264 = "h264"
 
 
-class Picamera2VideoEncoder(str, Enum):
+class Picamera2VideoEncoder(StrEnum):
     """Video encoder selection."""
 
     H264 = "h264"

@@ -377,9 +377,6 @@ class Conductor:
         """Begin video recording and TTL emission on all agents concurrently."""
         return self._execute_concurrent("start_recording")
 
-    # def stop_acquisition(self) -> dict[str, bool]:
-    #     """Stop all operations on all agents (unified stop)."""
-    #     return self._execute_concurrent("stop")
     def stop_acquisition(self) -> dict[str, bool]:
         """Stop recording and preview on all agents; passes the session UUID as a guard.
 
@@ -395,11 +392,6 @@ class Conductor:
 
         # Pass the UUID to all agents
         return self._execute_concurrent("stop", acquisition_uuid=acquisition_uuid)
-
-    # def reset_all_agents(self) -> dict[str, bool]:
-    #     """Force reset all agents - stops any stuck acquisitions."""
-    #     self._logger.warning("Forcing reset on all agents")
-    #     return self._execute_concurrent("reset")
 
     # Monitoring
 

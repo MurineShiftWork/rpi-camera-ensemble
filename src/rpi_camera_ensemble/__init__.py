@@ -3,6 +3,8 @@ __author__ = "Lars B. Rollik"
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from rpi_camera_ensemble.readers import load_session
+
 try:
     __version__ = version(Path(__file__).parent.name)
 except PackageNotFoundError:
@@ -19,4 +21,5 @@ __all__ = [
     "CURRENT_API_VERSION",
     "FORMAT_DATETIME_FOR_FILENAME",
     "__version__",
+    "load_session",
 ]

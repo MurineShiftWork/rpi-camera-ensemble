@@ -6,7 +6,7 @@ version: "0.4.1"
 date-released: "2026-05-30"
 repository-code: https://github.com/MurineShiftWork/rpi-camera-ensemble
 url: https://MurineShiftWork.github.io/rpi-camera-ensemble/
-license: BSD-3-Clause
+license: LicenseRef-MSW-NonCommercial
 authors:
   - family-names: Rollik
     given-names: Lars B.

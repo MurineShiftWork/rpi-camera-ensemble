@@ -83,28 +83,27 @@ jobs:
       - name: Run agent API tests
         run: uv run pytest tests/tests/test_unit/test_agent_api.py -v
 
-  test-rpi:
-    name: Test (aarch64 RPi)
-    runs-on: [self-hosted, linux, aarch64]
-    if: github.event_name == 'pull_request'
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-
-      - uses: astral-sh/setup-uv@v7
-        with:
-          python-version: "3.11"
-
-      - name: Install dependencies
-        run: uv sync --extra rpi --extra dev
-
-      - name: Run unit and agent API tests
-        run: uv run pytest -m "not hardware" --tb=short
-
-      - name: Run hardware tests
-        run: uv run pytest -m hardware --tb=short
+  # test-rpi (self-hosted aarch64 RPi runner) is DISABLED — no self-hosted runner
+  # is provisioned, so this job hangs/fails on every PR. Backlog: re-enable when
+  # RPi CI hardware is added.
+  # test-rpi:
+  #   name: Test (aarch64 RPi)
+  #   runs-on: [self-hosted, linux, aarch64]
+  #   if: github.event_name == 'pull_request'
+  #   continue-on-error: true
+  #   steps:
+  #     - uses: actions/checkout@v6
+  #       with:
+  #         fetch-depth: 0
+  #     - uses: astral-sh/setup-uv@v7
+  #       with:
+  #         python-version: "3.11"
+  #     - name: Install dependencies
+  #       run: uv sync --extra rpi --extra dev
+  #     - name: Run unit and agent API tests
+  #       run: uv run pytest -m "not hardware" --tb=short
+  #     - name: Run hardware tests
+  #       run: uv run pytest -m hardware --tb=short
 
   ci:
     name: CI

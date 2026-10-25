@@ -6,7 +6,8 @@ version: "0.4.1"
 date-released: "2026-05-30"
 repository-code: https://github.com/MurineShiftWork/rpi-camera-ensemble
 url: https://MurineShiftWork.github.io/rpi-camera-ensemble/
-license: LicenseRef-MSW-NonCommercial
+# The custom MSW non-commercial licence has no SPDX id, so CFF points at the licence file instead.
+license-url: https://github.com/MurineShiftWork/rpi-camera-ensemble/blob/main/LICENSE
 authors:
   - family-names: Rollik
     given-names: Lars B.

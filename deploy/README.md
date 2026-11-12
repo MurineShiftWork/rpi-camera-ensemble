@@ -35,6 +35,11 @@ before any Pi is touched; Debian/Ubuntu python3 has no pip by default). A wheel 
 the fallback version is refused unless `-e allow_dev_build=true`. Only the installed wheel is
 kept in `/opt/rce/dist`.
 
+The OS is not upgraded unless `-e apt_upgrade=true`: a dist-upgrade replaces the kernel,
+firmware and libcamera of a rig and usually needs a reboot. The play warns at the end when a
+reboot is pending (`/var/run/reboot-required`, or a newer installed kernel than the running
+one).
+
 ## What it does
 
 1. Checks Python version and GPIO/camera interface availability

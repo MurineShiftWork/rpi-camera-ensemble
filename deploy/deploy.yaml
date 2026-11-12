@@ -24,6 +24,10 @@
     app_user: "pi"
     data_dir: "/data"
 
+    # Full OS dist-upgrade (kernel, firmware, libcamera); off so an app deploy leaves the
+    # OS and camera stack of a rig as it is.
+    apt_upgrade: false
+
     # pigpio source version — only used when ttl_library == 'pigpio'
     pigpio_version: "79"
     pigpio_build_dir: "/tmp/pigpio-{{ pigpio_version }}"
@@ -98,10 +102,14 @@
         msg: "/dev/gpiochip0 not found. Enable GPIO via raspi-config -> Interface Options -> GPIO."
       when: not gpiochip_stat.stat.exists
 
-    - name: Update apt cache and upgrade all packages
+    - name: Update apt cache
       apt:
         update_cache: yes
+
+    - name: Upgrade all packages (opt-in, -e apt_upgrade=true)
+      apt:
         upgrade: dist
+      when: apt_upgrade | bool
 
     - name: Install system packages (common)
       apt:
@@ -285,6 +293,34 @@
     - name: Show the installed version
       debug:
         msg: "rpi-camera-ensemble {{ rce_installed_version.stdout }} installed"
+
+    - name: Check whether the OS asks for a reboot
+      stat:
+        path: /var/run/reboot-required
+      register: reboot_required_file
+
+    # Running kernel, then the newest installed one of the same flavour (rpi-v8,
+    # rpi-2712, ... are installed side by side).
+    - name: Compare the running kernel with the newest installed one
+      shell: |
+        running=$(uname -r)
+        flavour=${running#"${running%%[!0-9.]*}"}
+        echo "$running"
+        ls -1 /lib/modules | while read -r k; do
+          [ "${k#"${k%%[!0-9.]*}"}" = "$flavour" ] && echo "$k"
+        done | sort -V | tail -1
+      register: kernels
+      changed_when: false
+
+    - name: Warn when a reboot is pending
+      debug:
+        msg: >-
+          Reboot pending: running kernel {{ kernels.stdout_lines[0] }}, newest installed
+          {{ kernels.stdout_lines[-1] }}{{ ', /var/run/reboot-required is set'
+          if reboot_required_file.stat.exists else '' }}.
+      when: >-
+        reboot_required_file.stat.exists
+        or kernels.stdout_lines[0] != kernels.stdout_lines[-1]
 
     - name: Detect boot config path
       stat:

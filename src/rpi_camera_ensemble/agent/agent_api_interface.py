@@ -10,6 +10,9 @@ from rpi_camera_ensemble.config.acquisition import (
 from rpi_camera_ensemble.config.agent import AgentConfig
 from rpi_camera_ensemble.config.api_models import (
     AcquisitionInitResponse,
+    AcquisitionStartPreviewResponse,
+    AcquisitionStartRecordResponse,
+    AcquisitionStopResponse,
     AgentStatusResponse,
 )
 
@@ -80,22 +83,24 @@ class AgentAPIInterface:
         )
 
         # Create acquisition process (opens camera, ...)
-        success = self.agent.acquisition_process_mgr.create_process(
+        success, error = self.agent.acquisition_process_mgr.create_process(
             acquisition_request=acquisition_request, acquisition_paths=acquisition_paths
         )
-        return AcquisitionInitResponse(success=success)
+        return AcquisitionInitResponse(success=success, error=error)
 
-    def acquisition_start_preview(self):
+    def acquisition_start_preview(self) -> AcquisitionStartPreviewResponse:
         """Start preview"""
-        self.agent.acquisition_process_mgr.start_preview()
+        success, error = self.agent.acquisition_process_mgr.start_preview()
+        return AcquisitionStartPreviewResponse(success=success, error=error)
 
-    def acquisition_start_record(self):
+    def acquisition_start_record(self) -> AcquisitionStartRecordResponse:
         """Start recording"""
-        self.agent.acquisition_process_mgr.start_recording()
+        success, error = self.agent.acquisition_process_mgr.start_recording()
+        return AcquisitionStartRecordResponse(success=success, error=error)
 
-    def acquisition_stop(self, acquisition_uuid: str | UUID) -> bool:
+    def acquisition_stop(self, acquisition_uuid: str | UUID) -> AcquisitionStopResponse:
         """Stop recording and acquisition process"""
-        success = self.agent.acquisition_process_mgr.stop_acquisition(
+        success, error = self.agent.acquisition_process_mgr.stop_acquisition(
             acquisition_uuid=acquisition_uuid
         )
-        return success
+        return AcquisitionStopResponse(success=success, error=error)

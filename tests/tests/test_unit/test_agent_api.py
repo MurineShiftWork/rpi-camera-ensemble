@@ -16,6 +16,9 @@ from rpi_camera_ensemble.config.acquisition import (
 from rpi_camera_ensemble.config.agent import AgentConfig
 from rpi_camera_ensemble.config.api_models import (
     AcquisitionInitResponse,
+    AcquisitionStartPreviewResponse,
+    AcquisitionStartRecordResponse,
+    AcquisitionStopResponse,
     AgentStatusResponse,
     DiskUsageResponse,
 )
@@ -57,14 +60,14 @@ class _StubInterface:
     def acquisition_init(self, acquisition_request) -> AcquisitionInitResponse:
         return AcquisitionInitResponse(success=True)
 
-    def acquisition_start_preview(self) -> None:
-        pass
+    def acquisition_start_preview(self) -> AcquisitionStartPreviewResponse:
+        return AcquisitionStartPreviewResponse(success=True)
 
-    def acquisition_start_record(self) -> None:
-        pass
+    def acquisition_start_record(self) -> AcquisitionStartRecordResponse:
+        return AcquisitionStartRecordResponse(success=True)
 
-    def acquisition_stop(self, acquisition_uuid) -> bool:
-        return True
+    def acquisition_stop(self, acquisition_uuid) -> AcquisitionStopResponse:
+        return AcquisitionStopResponse(success=True)
 
 
 class _ErrorStubInterface(_StubInterface):

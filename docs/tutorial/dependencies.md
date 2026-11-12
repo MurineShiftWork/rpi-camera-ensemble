@@ -4,10 +4,9 @@
 
 ```bash
 sudo apt update
-sudo apt install libgpiod2 gpiod python3-picamera2 rpicam-apps
+sudo apt install gpiod python3-picamera2 rpicam-apps
 ```
 
-- `libgpiod2`: runtime library for `lgpio` (TTL GPIO)
 - `gpiod`: CLI tools (`gpiodetect`, `gpioget`) for diagnostics
 - `python3-picamera2`: camera stack (system install, visible in venv via `--system-site-packages`)
 - `rpicam-apps`: `rpicam-hello`, `rpicam-vid` etc.

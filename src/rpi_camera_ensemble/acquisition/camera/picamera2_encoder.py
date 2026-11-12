@@ -1,4 +1,5 @@
 import logging
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -38,6 +39,15 @@ class TimestampH264Encoder(H264Encoder):
 
         # vars
         self.frame_count = 0
+        self._saved = False
+        # Sticky gap statistics from sensor timestamps: a gap is a frame interval
+        # longer than 1.5 nominal periods; frames missed estimates the dropped frames.
+        framerate = kwargs.get("framerate")
+        self.period_ns: float | None = 1e9 / framerate if framerate else None
+        self.max_gap_ns = 0
+        self.gaps = 0
+        self.frames_missed = 0
+        self._last_sensor_ts: int | None = None
         # Pre-allocate for 2 hours at 120Hz + 10% buffer
         self.timestamps = np.zeros((self.max_frames, 2), dtype=np.int64)
         self.timestamps.fill(-1)
@@ -73,6 +83,18 @@ class TimestampH264Encoder(H264Encoder):
             self.timestamps[self.frame_count, 0] = sensor_ts
             self.timestamps[self.frame_count, 1] = monotonic_ts
             self.frame_count += 1
+            self._track_gap(sensor_ts)
+
+    def _track_gap(self, sensor_ts: int) -> None:
+        """Update the sticky max gap, gap count and missed-frame estimate."""
+        last, self._last_sensor_ts = self._last_sensor_ts, sensor_ts
+        if last is None or sensor_ts < 0 or last < 0:
+            return
+        gap = sensor_ts - last
+        self.max_gap_ns = max(self.max_gap_ns, gap)
+        if self.period_ns and gap > 1.5 * self.period_ns:
+            self.gaps += 1
+            self.frames_missed += round(gap / self.period_ns) - 1
 
     def get_timestamps(self):
         """Return captured timestamps, trimmed to actual count."""
@@ -88,13 +110,18 @@ class TimestampH264Encoder(H264Encoder):
                 sensor_ts=ts[:, 0],
                 monotonic_ts=ts[:, 1],
             )
+            self._saved = True
             self.logger.info(
                 f"Saved frame timestamps to '{str(save_path)}' [frames = {ts.shape[0]}]"
             )
 
     def __del__(self):
-        """Auto-save timestamps on destruction if path provided."""
-        if self.timestamp_save_path:
+        """Save timestamps if nothing saved them yet (e.g. stop was never reached).
+
+        Skipped during interpreter shutdown: by then numpy's imports fail
+        ("sys.meta_path is None"), and the normal stop path has already saved the file.
+        """
+        if self.timestamp_save_path and not self._saved and not sys.is_finalizing():
             self.save_timestamps()
 
 

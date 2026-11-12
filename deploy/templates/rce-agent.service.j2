@@ -8,6 +8,13 @@ Requires=pigpiod.service
 
 [Service]
 User={{ app_user }}
+WorkingDirectory=/home/{{ app_user }}
+RuntimeDirectory=rce-agent
+{% if ttl_library == 'lgpio' %}
+# lgpio creates its notify FIFO in LG_WD (default: the working directory); the service
+# would otherwise run in "/", which the service user cannot write.
+Environment=LG_WD=/run/rce-agent
+{% endif %}
 ExecStart={{ app_venv }}/bin/rce-agent run --config /home/{{ app_user }}/.rce/rce-agent.yaml
 Restart=on-failure
 RestartSec=5

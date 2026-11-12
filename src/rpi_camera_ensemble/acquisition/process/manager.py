@@ -1,8 +1,8 @@
 import logging
 import multiprocessing as mp
 import threading
-import time
 from queue import Empty
+from typing import Any
 from uuid import UUID
 
 from rpi_camera_ensemble.acquisition.process.models import AcquisitionCommand
@@ -13,6 +13,12 @@ from rpi_camera_ensemble.config.acquisition import (
     AcquisitionStatusResponse,
     AgentAcquisitionRequest,
 )
+
+# Seconds to wait for the acquisition process: camera init (incl. warmup), a
+# preview/record command, and a stop (encoder flush and file saves).
+INIT_TIMEOUT_S = 30.0
+COMMAND_TIMEOUT_S = 10.0
+STOP_TIMEOUT_S = 20.0
 
 
 class AcquisitionProcessManager:
@@ -29,6 +35,7 @@ class AcquisitionProcessManager:
         self._log_thread: threading.Thread | None = None
         self._stop_log_thread = threading.Event()
         self._lock = threading.Lock()
+        self._request_lock = threading.Lock()
 
         self._logger = logging.getLogger(f"[{self.__class__.__name__}]")
         self._acq_logger = logging.getLogger("[AcquisitionProcess]")
@@ -68,23 +75,51 @@ class AcquisitionProcessManager:
 
     def _clear_response_queue(self):
         # Clear any stale responses
-        while not self._response_queue.empty():
+        while self._response_queue is not None and not self._response_queue.empty():
             try:
                 if self._response_queue is not None:
                     self._response_queue.get_nowait()
             except Empty:
                 break
 
+    def _exit_code(self) -> int | None:
+        """Exit code if the process exists but is no longer alive, else None."""
+        if self._process is None or self._process.is_alive():
+            return None
+        return self._process.exitcode
+
+    def _died_message(self) -> str:
+        return (
+            f"acquisition process exited unexpectedly (exit code {self._exit_code()}); "
+            "frame timestamps and TTL files may be missing"
+        )
+
+    def _request(
+        self, command: AcquisitionCommand, timeout: float
+    ) -> dict[str, Any] | None:
+        """Send a command and wait for the process's reply; None on timeout."""
+        with self._request_lock:
+            self._clear_response_queue()
+            self._send_command(command)
+            if self._response_queue is None:
+                return None
+            try:
+                return self._response_queue.get(timeout=timeout)
+            except Empty:
+                return None
+
     # CREATE/DESTROY PROCESS
     def create_process(
         self,
         acquisition_request: AgentAcquisitionRequest,
         acquisition_paths: AcquisitionPaths,
-    ) -> bool:
+        init_timeout: float = INIT_TIMEOUT_S,
+    ) -> tuple[bool, str | None]:
+        """Start the acquisition process and wait until it reports its init result."""
         with self._lock:
             if self._process is not None:
                 self._logger.info("Process already exists")
-                return False
+                return False, "an acquisition process already exists"
 
             self._command_queue = mp.Queue()
             self._response_queue = mp.Queue()
@@ -106,9 +141,19 @@ class AcquisitionProcessManager:
                 log_queue=self._log_queue,
             )
             self._process.start()
-
             self._logger.info("Acquisition process started")
-            return True
+
+        try:
+            reply = self._response_queue.get(timeout=init_timeout)
+        except Empty:
+            reply = {
+                "success": False,
+                "error": f"acquisition did not initialize within {init_timeout} s",
+            }
+        if not reply.get("success"):
+            self.destroy_process()
+            return False, reply.get("error") or "acquisition init failed"
+        return True, None
 
     def destroy_process(self, timeout: float = 2) -> bool:
         with self._lock:
@@ -139,67 +184,70 @@ class AcquisitionProcessManager:
     # COMMANDS TO PROCESS
     def get_status(self, timeout: float = 2) -> AcquisitionStatusResponse:
         """Request status from process and wait for response."""
-        if not self.is_running:
+        if self._process is None:
             return AcquisitionStatusResponse(running=False, acquisition_uuid=None)
-
-        self._clear_response_queue()
-        self._send_command(AcquisitionCommand(command="get_status"))
-
-        try:
-            if self._response_queue is not None:
-                status_dict = self._response_queue.get(timeout=timeout)
-                return AcquisitionStatusResponse.model_validate(status_dict)
-
+        if self._exit_code() is not None:
             return AcquisitionStatusResponse(
-                running=False,
-                acquisition_uuid=None,
-                response_error="No queue object, acquisition not running?",
+                running=False, response_error=self._died_message()
             )
-        except Empty:
+
+        reply = self._request(AcquisitionCommand(command="get_status"), timeout)
+        if reply is None:
             return AcquisitionStatusResponse(
-                running=False,
-                acquisition_uuid=None,
-                response_error="Timeout, acquisition not running?",
+                running=True,
+                response_error=(
+                    f"acquisition process alive but not responding ({timeout} s)"
+                ),
             )
+        return AcquisitionStatusResponse.model_validate(reply)
 
     def get_config(self, timeout: float = 2) -> AcquisitionConfigsResponse:
-        if not self.is_running:
+        if self._process is None:
             return AcquisitionConfigsResponse(running=False)
-
-        self._clear_response_queue()
-        self._send_command(AcquisitionCommand(command="get_config"))
-
-        try:
-            if self._response_queue is not None:
-                config_dict = self._response_queue.get(timeout=timeout)
-                return AcquisitionConfigsResponse.model_validate(config_dict)
-
+        if self._exit_code() is not None:
             return AcquisitionConfigsResponse(
-                running=False,
-                response_error="No queue object, acquisition not running?",
+                running=False, response_error=self._died_message()
             )
-        except Empty:
+
+        reply = self._request(AcquisitionCommand(command="get_config"), timeout)
+        if reply is None:
             return AcquisitionConfigsResponse(
-                running=False, response_error="Timeout, acquisition not running?"
+                running=False, response_error="Timeout, acquisition not responding"
             )
+        return AcquisitionConfigsResponse.model_validate(reply)
 
     def get_acquisition_uuid(self) -> UUID | str | None:
         status = self.get_status()
         return status.acquisition_uuid
 
-    def start_preview(self) -> None:
-        self._send_command(AcquisitionCommand(command="start_preview"))
+    def _command(
+        self, name: str, timeout: float, **params: Any
+    ) -> tuple[bool, str | None]:
+        if self._process is None:
+            return False, "no acquisition process (init first)"
+        if self._exit_code() is not None:
+            return False, self._died_message()
+        reply = self._request(AcquisitionCommand(command=name, params=params), timeout)
+        if reply is None:
+            return False, f"no reply to '{name}' within {timeout} s"
+        return bool(reply.get("success")), reply.get("error")
 
-    def start_recording(self) -> None:
-        self._send_command(AcquisitionCommand(command="start_recording"))
+    def start_preview(self) -> tuple[bool, str | None]:
+        return self._command("start_preview", COMMAND_TIMEOUT_S)
 
-    def stop_acquisition(self, acquisition_uuid: str | UUID) -> bool:
-        self._send_command(
-            AcquisitionCommand(
-                command="stop",
-                params={"acquisition_uuid": acquisition_uuid},
-            )
+    def start_recording(self) -> tuple[bool, str | None]:
+        return self._command("start_recording", COMMAND_TIMEOUT_S)
+
+    def stop_acquisition(self, acquisition_uuid: str | UUID) -> tuple[bool, str | None]:
+        """Stop and save; reports a process that had already died instead of success."""
+        if self._process is None:
+            return False, "no acquisition process"
+        if self._exit_code() is not None:
+            died = self._died_message()
+            self.destroy_process()
+            return False, died
+        success, error = self._command(
+            "stop", STOP_TIMEOUT_S, acquisition_uuid=str(acquisition_uuid)
         )
-        time.sleep(1)  # TODO: make sure files are closed
-        success = self.destroy_process()
-        return success
+        self.destroy_process()
+        return success, error

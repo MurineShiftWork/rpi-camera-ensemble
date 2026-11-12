@@ -12,6 +12,19 @@ class TTLLibrary(StrEnum):
     PIGPIO = "pigpio"  # deprecated: unmaintained, broken on RPi 5
 
 
+class TTLOutMode(StrEnum):
+    """How the frame pulse is produced.
+
+    ``queue``: lgpio's TX thread times the pulse (non-blocking; the queue can fill at
+    high frame rates). ``direct``: the frame callback drives the pin high, busy-waits
+    the pulse width and drives it low (no queue; blocks the camera thread for the
+    pulse width).
+    """
+
+    QUEUE = "queue"
+    DIRECT = "direct"
+
+
 class CameraBackend(StrEnum):
     PICAMERA2 = "picamera2"
 
@@ -38,6 +51,7 @@ class TTLParams(BaseModel):
     out_pin: int | None = Field(default=25, ge=1, le=40)
     in_pin: int | None = Field(default=23, ge=1, le=40)
     out_duration_us: int = Field(default=1000, ge=1, le=100000)
+    out_mode: TTLOutMode = TTLOutMode.QUEUE
 
 
 class CameraConfig(ConfigMixin, BaseModel):

@@ -2,6 +2,7 @@ import logging
 import traceback
 from abc import ABC, abstractmethod
 from pathlib import Path
+from typing import Any
 
 from rpi_camera_ensemble.config.camera.camera import CameraConfig, CameraStatus
 
@@ -172,6 +173,10 @@ class BaseCamera(ABC):
         except Exception as e:
             self._set_error_state(e)
             return False
+
+    def frame_stats(self) -> dict[str, Any]:
+        """Frame count, last frame time (monotonic ns) and gap statistics, if known."""
+        return {}
 
     def get_metadata(self, as_dict: bool = False) -> dict:
         try:

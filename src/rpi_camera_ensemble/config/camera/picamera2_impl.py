@@ -1,4 +1,5 @@
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -34,7 +35,7 @@ class Picamera2StreamParams(BaseModel):
     host: str = "0.0.0.0"
     port: int = Field(default=8001, ge=1024, le=65535)
     endpoint: str = "/stream.mjpg"
-    max_framerate: int = Field(default=20, ge=1, le=140)
+    max_framerate: int = Field(default=20, ge=1)
 
 
 class Picamera2EncoderParams(BaseModel):
@@ -128,7 +129,12 @@ class Picamera2Params(BaseModel):
         960,
         720,
     )  # (1332, 990)  # (1280, 960)  # (1920, 1080)
-    framerate: int = Field(default=100, ge=1, le=140)  # 30
+    # No fixed cap: the reachable rate depends on the sensor mode (imx219 640x480 does
+    # ~200 fps); it is checked against the configured mode when the camera starts.
+    framerate: int = Field(default=100, ge=1)
+    # Optional explicit sensor mode, e.g. {"output_size": [640, 480], "bit_depth": 10};
+    # unset lets picamera2 choose the mode from the main resolution.
+    sensor_mode: dict[str, Any] | None = None
     pixel_format: str = "YUV420"  # "YUV420", "RGB888", etc.
 
     video_config: Picamera2VideoConfig = Field(default_factory=Picamera2VideoConfig)

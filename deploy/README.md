@@ -26,8 +26,10 @@ ansible-playbook -i inventory.ini deploy.yaml -e ttl_library=pigpio
 ## What it does
 
 1. Checks Python version and GPIO/camera interface availability
-2. Installs system packages (`libgpiod2`, `gpiod`, `python3-picamera2`, `rpicam-apps`)
-3. lgpio path (default): installs `libgpiod2`, no daemon
+2. Installs system packages (`gpiod`, `python3-picamera2`, `rpicam-apps`); `gpiod` brings the
+   release's libgpiod (libgpiod2 on bookworm, libgpiod3 on trixie) for the diagnostic tools
+3. lgpio path (default): no system library or daemon (lgpio uses the GPIO character device
+   directly); the service sets `LG_WD` to its runtime dir for lgpio's notify FIFO
 4. pigpio path (`-e ttl_library=pigpio`): builds v79 from source, deploys `pigpiod.service`
 5. Syncs the `rpi-camera-ensemble` package to `/opt/rce`
 6. Creates a venv at `/opt/rce/venv` with `--system-site-packages`

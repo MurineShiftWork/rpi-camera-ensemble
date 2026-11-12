@@ -8,6 +8,10 @@ After=network.target
 Type=simple
 User=pi
 WorkingDirectory=/home/pi
+RuntimeDirectory=rce-agent
+# lgpio creates its notify FIFO in LG_WD (default: the working directory); the service
+# would otherwise run in "/", which the service user cannot write.
+Environment=LG_WD=/run/rce-agent
 ExecStart=/opt/rce/venv/bin/rce-agent run --config /home/pi/.rce/rce-agent.yaml
 Restart=on-failure
 RestartSec=5

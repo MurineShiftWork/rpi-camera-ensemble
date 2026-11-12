@@ -198,7 +198,14 @@ class AgentAcquisitionRequest(ConfigMixin, BaseModel):
 
 
 class AcquisitionDebugInfo(ConfigMixin, BaseModel):
-    actual_framerate: float
+    actual_framerate: float | None = None
+    frames: int | None = None
+    seconds_since_last_frame: float | None = None
+    max_frame_gap_ms: float | None = None
+    frame_gaps: int | None = None
+    frames_missed: int | None = None
+    ttl_out_dropped: int | None = None
+    frame_callback_errors: int = 0
 
 
 class AcquisitionStatusResponse(ConfigMixin, BaseModel):

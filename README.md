@@ -38,7 +38,7 @@ Conductor (acquisition machine)
 ## Requirements
 
 - Python ≥ 3.10
-- **On each Raspberry Pi**: `picamera2` (system package), `lgpio` (`pip install lgpio`), `libgpiod2` (system package)
+- **On each Raspberry Pi**: `picamera2` (system package), `lgpio` (`pip install lgpio`), `gpiod` (system package, diagnostic tools)
 - **On the acquisition machine (Conductor)**: `aiohttp`
 
 ---
@@ -140,10 +140,9 @@ agents:
         out_duration_us: 1000
 ```
 
-`lgpio` requires `libgpiod2` on the Pi:
+`lgpio` uses the GPIO character device directly (no libgpiod needed):
 
 ```bash
-sudo apt install libgpiod2
 pip install lgpio
 ```
 

@@ -1,4 +1,5 @@
 import logging
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -9,7 +10,7 @@ import yaml
 from rpi_camera_ensemble.acquisition.camera.factory import create_camera
 from rpi_camera_ensemble.config.acquisition import (
     AcquisitionConfigsResponse,
-    # AcquisitionDebugInfo,
+    AcquisitionDebugInfo,
     AcquisitionPaths,
     AcquisitionSession,
     AcquisitionSettings,
@@ -19,12 +20,16 @@ from rpi_camera_ensemble.config.camera.camera import CameraConfig
 from rpi_camera_ensemble.utils.ttl.emitter import TTLEmitter, TTLEmitterBase
 from rpi_camera_ensemble.utils.ttl.receiver import TTLReceiver, TTLReceiverBase
 
+# Seconds without a new frame while recording before the status reports a stall.
+FRAME_STALL_S = 2.0
+
 
 class Acquisition:
     """Acquisition manages Camera & TTL objects"""
 
     ttl_emitter: TTLEmitter | TTLEmitterBase | None = None
     ttl_receiver: TTLReceiver | TTLReceiverBase | None = None
+    _recording_started_ns: int | None = None
 
     def __init__(
         self,
@@ -41,6 +46,8 @@ class Acquisition:
         self.camera_config: CameraConfig = camera_config
         self.instance_name: str = instance_name or "standalone"
         self.logger = logging.getLogger(f"Acquisition[{self.instance_name}]")
+        self.frame_callback_errors: int = 0
+        self.frame_callback_error: str | None = None
 
         # General settings
         # TODO: max_recording_duration_sec limit for Acquisition shutdown not implemented  # noqa: E501
@@ -57,11 +64,18 @@ class Acquisition:
                 library=self.camera_config.ttl.library,  # FIXME: value call necessary?
                 pin=self.camera_config.ttl.out_pin,
                 duration_us=self.camera_config.ttl.out_duration_us,
+                gpiochip=self.camera_config.ttl.gpiochip,
+                out_mode=self.camera_config.ttl.out_mode,
             )
 
-            # wrapper to ignore encoder args
+            # Runs in the camera thread for every frame: an exception here would stop
+            # the camera silently, so it is counted and reported in the status instead.
             def pre_encoder_callback(*args, **kwargs):
-                self.ttl_emitter.emit()
+                try:
+                    self.ttl_emitter.emit()
+                except Exception as e:  # noqa: BLE001
+                    self.frame_callback_errors += 1
+                    self.frame_callback_error = f"{type(e).__name__}: {e}"
 
             camera_init_args["pre_encoder_callback"] = pre_encoder_callback
 
@@ -69,6 +83,7 @@ class Acquisition:
             self.ttl_receiver = TTLReceiver(
                 library=self.camera_config.ttl.library,
                 pin=self.camera_config.ttl.in_pin,
+                gpiochip=self.camera_config.ttl.gpiochip,
             )
 
         # Create camera
@@ -89,6 +104,7 @@ class Acquisition:
         if self.ttl_receiver is not None and not self.ttl_receiver.is_recording():
             self.ttl_receiver.start_recording()
 
+        self._recording_started_ns = time.monotonic_ns()
         success = self.camera.start_recording(
             video_path=self.paths.video,
             ttl_out_path=self.paths.ttl_out,
@@ -120,20 +136,14 @@ class Acquisition:
             )
             return False
 
-        # Stop camera
-        success = self.camera.stop()
+        # Stop camera; the TTL files are saved whatever the camera stop does
+        try:
+            success = self.camera.stop()
+        finally:
+            self._save_ttl_events()
         if not success:
             self.logger.error("Acquisition stop failed at camera stop")
             return False
-
-        # Save TTL timestamps and metadata
-        if self.ttl_emitter is not None:
-            self.ttl_emitter.save_events(filepath=self.paths.debug_ttl_emitter)
-        if self.ttl_receiver is not None:
-            self.ttl_receiver.stop_recording()
-            self.ttl_receiver.save_events(
-                filepath=self.paths.ttl_in,
-            )
 
         dts = round(
             (
@@ -146,17 +156,75 @@ class Acquisition:
         self.logger.info(f"Acquisition stopped [{dts}s]")
         return True
 
+    def _save_ttl_events(self) -> None:
+        """Save TTL-in edges and the emitter log; each independently, never raising."""
+        if self.ttl_receiver is not None:
+            try:
+                self.ttl_receiver.stop_recording()
+                self.ttl_receiver.save_events(filepath=self.paths.ttl_in)
+            except Exception:  # noqa: BLE001
+                self.logger.exception("TTL-in events not saved")
+        if self.ttl_emitter is not None:
+            try:
+                self.ttl_emitter.save_events(filepath=self.paths.debug_ttl_emitter)
+            except Exception:  # noqa: BLE001
+                self.logger.exception("TTL emitter log not saved")
+
+    def _frame_watchdog(self) -> tuple[AcquisitionDebugInfo, list[str]]:
+        """Frame count, time since the last frame, and problems to report."""
+        problems = []
+        stats = self.camera.frame_stats()
+        frames, last_ns = stats.get("frames"), stats.get("last_ns")
+        since = None
+        if last_ns is not None:
+            since = round((time.monotonic_ns() - last_ns) / 1e9, 3)
+        if self.camera.is_recording:
+            started = self._recording_started_ns
+            stalled_for = since
+            if frames == 0 and started is not None:
+                stalled_for = (time.monotonic_ns() - started) / 1e9
+            if stalled_for is not None and stalled_for > FRAME_STALL_S:
+                problems.append(f"no new frames for {stalled_for:.1f} s")
+        max_gap_ms = stats.get("max_gap_ms")
+        if max_gap_ms is not None and max_gap_ms > FRAME_STALL_S * 1000:
+            problems.append(  # sticky: stays after frames resume
+                f"frames stalled for {max_gap_ms / 1000:.1f} s "
+                f"({stats.get('gaps')} gaps, "
+                f"~{stats.get('frames_missed')} frames missed)"
+            )
+        dropped = getattr(self.ttl_emitter, "dropped", None)
+        if dropped:
+            problems.append(
+                f"{dropped} TTL pulses dropped "
+                f"({getattr(self.ttl_emitter, 'last_error', '')})"
+            )
+        if self.frame_callback_errors:
+            problems.append(
+                f"{self.frame_callback_errors} frame callback errors "
+                f"({self.frame_callback_error})"
+            )
+        info = AcquisitionDebugInfo(
+            frames=frames,
+            seconds_since_last_frame=since,
+            max_frame_gap_ms=max_gap_ms,
+            frame_gaps=stats.get("gaps"),
+            frames_missed=stats.get("frames_missed"),
+            ttl_out_dropped=dropped,
+            frame_callback_errors=self.frame_callback_errors,
+        )
+        return info, problems
+
     def get_status(self) -> AcquisitionStatusResponse:
-        """Get current acquisition status."""
+        """Current status; camera_error also reports stalled frames and TTL drops."""
+        info, problems = self._frame_watchdog()
+        errors = [e for e in [self.camera.last_error, *problems] if e]
         status_resp = AcquisitionStatusResponse(
             running=True,  # as we are evidently inside Acq class
             acquisition_uuid=self.session.acquisition_uuid,
             instance_name=self.instance_name,
             status=self.camera.status,
-            camera_error=self.camera.last_error or "No error",
-            # TODO: add actual framerate, or submodel for debug info,
-            #  or print total frames from ttl emitter
-            # debug_info=AcquisitionDebugInfo(actual_framerate=FPS),
+            camera_error="; ".join(errors) or "No error",
+            debug_info=info,
         )
         return status_resp
 

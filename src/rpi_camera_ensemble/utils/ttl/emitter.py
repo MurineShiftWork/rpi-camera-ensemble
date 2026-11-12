@@ -12,7 +12,11 @@ from rpi_camera_ensemble.utils.ttl.mixin import TTLDataMixin
 class TTLEmitterBase(ABC):
     """Abstract base for TTL emitter implementations"""
 
-    metadata_attrs: list[str] = ["pin", "duration_us", "library_name"]
+    metadata_attrs: list[str] = ["pin", "duration_us", "library_name", "dropped"]
+
+    # event codes in the saved data: a pulse sent, or one that could not be sent
+    SENT = 1
+    DROPPED = 0
 
     def __init__(self, pin: int, duration_us: int, **kwargs: Any) -> None:
         self.pin: int = pin
@@ -24,7 +28,9 @@ class TTLEmitterBase(ABC):
         # kwargs included for extensibility, e.g. with other libraries
         self.kwargs: dict[str, Any] = kwargs
 
-        self.events: deque[tuple[float, str]] = deque()
+        self.events: deque[tuple[float, int]] = deque()
+        self.dropped: int = 0
+        self.last_error: str | None = None
         self._setup()
         logging.debug("TTLEmitterBase instantiated")
 
@@ -48,12 +54,24 @@ class TTLEmitterBase(ABC):
         self.close()
 
     def emit(self) -> None:
-        """Send TTL pulse and record timestamp"""
-        timestamp = time.time()
-        self._emit()
-        self.events.append((timestamp, "trigger"))
+        """Send a TTL pulse and record it; never raise.
 
-    def get_events(self) -> list[tuple[float, str]]:
+        Runs in the camera's frame callback, so an exception here would kill the camera
+        thread. A pulse that cannot be sent is recorded as ``DROPPED`` and counted.
+        """
+        timestamp = time.time()
+        try:
+            self._emit()
+        except Exception as e:  # noqa: BLE001 - must not reach the camera thread
+            self.dropped += 1
+            self.last_error = f"{type(e).__name__}: {e}"
+            if self.dropped == 1 or self.dropped % 1000 == 0:
+                logging.warning(f"TTL pulse dropped ({self.dropped} so far): {e}")
+            self.events.append((timestamp, self.DROPPED))
+            return
+        self.events.append((timestamp, self.SENT))
+
+    def get_events(self) -> list[tuple[float, int]]:
         """Return recorded events as list of (timestamp, data) tuples"""
         return list(self.events)
 
@@ -98,11 +116,27 @@ class LgpioTTLEmitter(TTLDataMixin, TTLEmitterBase):
 
         self._lgpio = lgpio
         chip = self.kwargs.get("gpiochip", 0)
+        self._mode = str(self.kwargs.get("out_mode", "queue"))
         self._h = lgpio.gpiochip_open(chip)
         lgpio.gpio_claim_output(self._h, self.pin)
 
     def _emit(self) -> None:
+        if self._mode == "direct":
+            self._emit_direct()
+            return
+        if self._lgpio.tx_room(self._h, self.pin, self._lgpio.TX_PWM) <= 0:
+            raise RuntimeError("TX queue full")
         self._lgpio.tx_pulse(self._h, self.pin, self.duration_us, 0, 0, 1)
+
+    def _emit_direct(self) -> None:
+        """High, busy-wait the pulse width, low: no queue, blocks for the width."""
+        end = time.perf_counter_ns() + self.duration_us * 1000
+        self._lgpio.gpio_write(self._h, self.pin, 1)
+        try:
+            while time.perf_counter_ns() < end:
+                pass
+        finally:
+            self._lgpio.gpio_write(self._h, self.pin, 0)
 
     def close(self) -> None:
         h = getattr(self, "_h", None)

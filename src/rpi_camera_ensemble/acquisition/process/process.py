@@ -1,5 +1,6 @@
 import logging
 import multiprocessing as mp
+import multiprocessing.synchronize
 import time
 import traceback
 from collections.abc import Callable
@@ -21,7 +22,7 @@ class AcquisitionProcess(mp.Process):
     acquisition_request: AgentAcquisitionRequest
     acquisition_paths: AcquisitionPaths
 
-    stop_signal = mp.Event()  # internal stop event
+    stop_signal: mp.synchronize.Event
     command_queue: mp.Queue
     response_queue: mp.Queue
     log_queue: mp.Queue
@@ -43,6 +44,9 @@ class AcquisitionProcess(mp.Process):
         log_level: int | str = "DEBUG",
     ):
         super().__init__()
+        # Per instance: one Event on the class would stay set after the first stop and
+        # end every later acquisition process of the same agent at once.
+        self.stop_signal = mp.Event()
         # Inputs
         self.instance_name: str = instance_name
         self.acquisition_request: AgentAcquisitionRequest = acquisition_request
@@ -94,9 +98,12 @@ class AcquisitionProcess(mp.Process):
                 instance_name=self.instance_name,
             )
             self.logger.info("Acquisition initialized successfully")
+            self._reply(True)
         except Exception as e:
             self.logger.error(f"Failed to initialize acquisition: {e}")
             self.logger.debug(f"Stack trace: {traceback.format_exc()}")
+            self._reply(False, f"Failed to initialize acquisition: {e}")
+            self.stop_signal.set()  # nothing to serve without an acquisition
 
     def on_shutdown(self) -> None:
         """Cleanup acquisition on process shutdown."""
@@ -137,55 +144,69 @@ class AcquisitionProcess(mp.Process):
         self.on_shutdown()
 
     # Command handlers
+    def _reply(self, success: bool, error: str | None = None) -> None:
+        """Answer the manager's pending request (init or a command)."""
+        self.response_queue.put({"success": success, "error": error})
+
     def handle_start_preview(self, **params) -> None:
         """Handle start preview command."""
         if not self.acquisition:
             self.logger.info("Acquisition not initialized, so cannot start preview")
+            self._reply(False, "acquisition not initialized")
             return
 
         try:
-            assert self.acquisition.start_preview()
+            if not self.acquisition.start_preview():
+                raise RuntimeError(self.acquisition.camera.last_error or "camera")
             self.logger.info("Preview started successfully")
+            self._reply(True)
         except Exception as e:
             self.logger.info(f"Failed to start preview: {e}")
+            self._reply(False, f"Failed to start preview: {e}")
 
     def handle_start_recording(self, **params) -> None:
         """Handle start recording command."""
         if not self.acquisition:
             self.logger.info("Acquisition not initialized, so cannot start recording")
+            self._reply(False, "acquisition not initialized")
             return
 
         try:
             acquisition_uuid = self.acquisition.start_recording()
-            if acquisition_uuid is not None:
-                self.logger.info("Recording started successfully")
-            else:
-                self.logger.error("Recording start failed, no UUID")
-                raise RuntimeError
+            if acquisition_uuid is None:
+                raise RuntimeError("no acquisition UUID")
+            self.logger.info("Recording started successfully")
+            self._reply(True)
         except Exception as e:
             self.logger.error(f"Failed to start recording: {e}")
+            self._reply(False, f"Failed to start recording: {e}")
 
     def handle_stop(self, acquisition_uuid: str | UUID | None = None, **params) -> None:
         """Handle stop command."""
         if not self.acquisition:
             self.logger.info("Acquisition not initialized, so cannot stop")
+            self._reply(False, "acquisition not initialized")
             return
 
         if acquisition_uuid is None:
             self.logger.info("Acquisition stop called without acquisition_uuid")
+            self._reply(False, "stop needs the acquisition_uuid")
             return
 
         try:
             success = self.acquisition.stop(acquisition_uuid=acquisition_uuid)
-
             if success:
                 # Set stop event to exit process loop
                 self.stop_signal.set()
                 self.logger.info("Recording stopped")
+                self._reply(True)
             else:
                 self.logger.error(f"Failed to stop recording: {acquisition_uuid}")
+                error = self.acquisition.camera.last_error or "camera stop failed"
+                self._reply(False, f"Failed to stop: {error}")
         except Exception as e:
             self.logger.error(f"Recording stop error: {e}")
+            self._reply(False, f"Recording stop error: {e}")
 
     def handle_get_status(self, **params) -> None:
         """Handle status request."""

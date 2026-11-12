@@ -24,7 +24,7 @@ pip install "rpi-camera-ensemble[agent,lgpio]"
 `libcamera` and cannot be installed via pip alone:
 
 ```bash
-sudo apt install -y python3-picamera2 libgpiod2
+sudo apt install -y python3-picamera2 gpiod
 ```
 
 > **RPi 5 note:** the GPIO subsystem changed in RPi 5. Use `lgpio` (not `pigpio`)

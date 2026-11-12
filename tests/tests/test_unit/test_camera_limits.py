@@ -1,0 +1,115 @@
+"""Frame-rate limits and timestamp saving, with picamera2/libcamera stubbed out."""
+
+import importlib
+import sys
+import types
+
+import numpy as np
+import pytest
+
+from rpi_camera_ensemble.config.camera.picamera2_impl import (
+    Picamera2Params,
+    Picamera2StreamParams,
+)
+
+STUBS = ("libcamera", "picamera2", "picamera2.encoders", "picamera2.outputs")
+
+
+@pytest.fixture
+def picamera_modules(monkeypatch):
+    """Import the picamera2-backed modules against minimal stand-ins."""
+
+    class H264Encoder:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    stubs = {name: types.ModuleType(name) for name in STUBS}
+    stubs["libcamera"].Transform = object
+    stubs["picamera2"].Picamera2 = object
+    stubs["picamera2.encoders"].H264Encoder = H264Encoder
+    stubs["picamera2.encoders"].JpegEncoder = object
+    stubs["picamera2.outputs"].FileOutput = object
+    for name, module in stubs.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    names = [
+        "rpi_camera_ensemble.acquisition.camera.picamera2_encoder",
+        "rpi_camera_ensemble.acquisition.camera.picamera2_impl",
+    ]
+    for name in names:
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    modules = [importlib.import_module(n) for n in names]
+    yield modules
+    for name in names:
+        sys.modules.pop(name, None)
+
+
+def test_framerate_has_no_fixed_cap():
+    assert Picamera2Params(framerate=200).framerate == 200
+    assert Picamera2StreamParams(max_framerate=200).max_framerate == 200
+
+
+class FakeCamera:
+    def __init__(self, min_frame_us):
+        self.camera_controls = {"FrameDurationLimits": (min_frame_us, 1_000_000, 0)}
+        self.sensor_modes = [
+            {"size": (640, 480), "bit_depth": 10, "fps": 200.0},
+            {"size": (1640, 1232), "bit_depth": 10, "fps": 41.8},
+        ]
+
+
+def test_framerate_checked_against_configured_mode(picamera_modules):
+    _, impl = picamera_modules
+    impl.check_framerate(FakeCamera(5_000), 200, (640, 480))  # mode allows 200 fps
+    with pytest.raises(ValueError, match=r"at most 41\.7 fps.*640x480 10-bit"):
+        impl.check_framerate(FakeCamera(24_000), 200, (1280, 960))
+
+
+def test_timestamps_saved_once_and_not_at_shutdown(
+    picamera_modules, tmp_path, monkeypatch
+):
+    encoder_mod, _ = picamera_modules
+    path = tmp_path / "x.ttl_out.npz"
+    enc = encoder_mod.TimestampH264Encoder(timestamp_save_path=path, max_frames=10)
+    enc.save_timestamps()
+    saved = path.stat().st_mtime_ns
+    calls = []
+    monkeypatch.setattr(enc, "save_timestamps", lambda *a: calls.append(a))
+    enc.__del__()
+    assert not calls and path.stat().st_mtime_ns == saved
+
+    other = encoder_mod.TimestampH264Encoder(
+        timestamp_save_path=tmp_path / "y.npz", max_frames=10
+    )
+    monkeypatch.setattr(sys, "is_finalizing", lambda: True)
+    other.__del__()
+    assert not (tmp_path / "y.npz").exists()
+    monkeypatch.setattr(sys, "is_finalizing", lambda: False)
+    other.__del__()  # not saved by stop: the destructor still saves it
+    assert np.load(tmp_path / "y.npz")["sensor_ts"].shape == (0,)
+
+
+def test_timestamps_saved_when_stop_recording_fails(picamera_modules, tmp_path):
+    encoder_mod, impl = picamera_modules
+
+    class DeadCamera:
+        def stop_recording(self):
+            raise RuntimeError("camera thread died")
+
+    cam = impl.Picamera2Impl.__new__(impl.Picamera2Impl)
+    cam.camera = DeadCamera()
+    cam.encoder = encoder_mod.TimestampH264Encoder(
+        timestamp_save_path=tmp_path / "v.ttl_out.npz", max_frames=10
+    )
+    with pytest.raises(RuntimeError, match="camera thread died"):
+        cam._stop_impl()
+    assert (tmp_path / "v.ttl_out.npz").exists()
+
+
+def test_encoder_tracks_sticky_gaps(picamera_modules):
+    encoder_mod, _ = picamera_modules
+    enc = encoder_mod.TimestampH264Encoder(framerate=200, max_frames=100)
+    ts = [0, 5_000_000, 10_000_000, 60_000_000, 65_000_000]  # one 50 ms gap
+    for t in ts:
+        enc._track_gap(t)
+    assert enc.gaps == 1 and enc.frames_missed == 9
+    assert enc.max_gap_ns == 50_000_000

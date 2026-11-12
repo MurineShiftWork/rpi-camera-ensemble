@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from pprint import pformat
+from typing import Any
 
 try:
     from libcamera import Transform
@@ -102,6 +103,8 @@ class Picamera2Impl(BaseCamera):
         }
         if transform is not None:
             video_config_args["transform"] = transform
+        if camera_settings.sensor_mode:
+            video_config_args["sensor"] = dict(camera_settings.sensor_mode)
         if self.config.preview_stream_enabled:
             video_config_args["lores"] = {
                 "size": camera_settings.preview_stream.resolution,
@@ -112,6 +115,7 @@ class Picamera2Impl(BaseCamera):
 
         # Configure camera
         self.camera.configure(camera_config=video_config)
+        check_framerate(self.camera, framerate, resolution)
         # self.camera.set_controls(camera_settings.controls.model_dump())
         self.logger.info(
             f"Setting controls: {pformat(camera_settings.controls.model_dump())}"
@@ -292,13 +296,13 @@ class Picamera2Impl(BaseCamera):
         if not self.camera:
             return True
 
-        self.camera.stop_recording()
-
-        if self.pre_encoder_callback is not None and isinstance(
-            self.encoder, TimestampH264Encoder
-        ):
-            # save_timestamps is specific to TimestampH264Encoder
-            self.encoder.save_timestamps()
+        try:
+            self.camera.stop_recording()
+        finally:
+            # Save frame timestamps even if stopping fails (e.g. the camera thread
+            # died): they are the only frame times the video has.
+            if isinstance(self.encoder, TimestampH264Encoder):
+                self.encoder.save_timestamps()
 
         # Stop preview streaming server
         if self.streaming_server:
@@ -311,6 +315,20 @@ class Picamera2Impl(BaseCamera):
         self.streaming_server_thread = None
 
         return True
+
+    def frame_stats(self) -> dict[str, Any]:
+        """Frame count, last frame time and sticky gap statistics (TTL encoder)."""
+        enc = self.encoder
+        if not isinstance(enc, TimestampH264Encoder):
+            return {}
+        n = enc.frame_count
+        return {
+            "frames": n,
+            "last_ns": int(enc.timestamps[n - 1, 1]) if n else None,
+            "max_gap_ms": round(enc.max_gap_ns / 1e6, 1),
+            "gaps": enc.gaps,
+            "frames_missed": enc.frames_missed,
+        }
 
     def _cleanup_impl(self):
         """Cleanup PiCamera2 resources."""
@@ -344,3 +362,30 @@ class Picamera2Impl(BaseCamera):
             except (AttributeError, RuntimeError, KeyError):
                 return {}
         return {}
+
+
+def check_framerate(camera: Any, framerate: float, resolution: tuple[int, int]) -> None:
+    """Refuse a frame rate the configured sensor mode cannot reach.
+
+    ``FrameDurationLimits`` in ``camera.camera_controls`` holds (min, max, default)
+    frame durations in µs for the sensor mode picamera2 chose at ``configure()``. If the
+    requested rate is faster than that mode allows, the camera would silently run
+    slower; raise instead and name the modes that can reach it (``sensor_mode``).
+    """
+    limits = camera.camera_controls.get("FrameDurationLimits")
+    if not limits:
+        return
+    max_fps = 1e6 / limits[0]
+    if framerate <= max_fps:
+        return
+    usable = [
+        f"{m['size'][0]}x{m['size'][1]} {m.get('bit_depth', '?')}-bit "
+        f"(max {m['fps']:.1f} fps)"
+        for m in camera.sensor_modes
+        if m.get("fps", 0) >= framerate
+    ]
+    raise ValueError(
+        f"{framerate} fps at {resolution[0]}x{resolution[1]}: the chosen sensor mode "
+        f"allows at most {max_fps:.1f} fps. Modes that reach it: "
+        f"{', '.join(usable) or 'none'}; select one with picamera2.sensor_mode"
+    )

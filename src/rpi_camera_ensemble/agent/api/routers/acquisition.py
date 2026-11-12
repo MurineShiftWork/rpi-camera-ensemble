@@ -76,8 +76,7 @@ def start_preview(
     agent: AgentAPIInterface = Depends(get_agent_interface),
 ):
     try:
-        agent.acquisition_start_preview()
-        return AcquisitionStartPreviewResponse(success=True)
+        return agent.acquisition_start_preview()
     except RuntimeError as e:
         raise HTTPException(status_code=409, detail=str(e))
 
@@ -87,8 +86,7 @@ def start_recording(
     agent: AgentAPIInterface = Depends(get_agent_interface),
 ):
     try:
-        agent.acquisition_start_record()
-        return AcquisitionStartRecordResponse(success=True)
+        return agent.acquisition_start_record()
     except RuntimeError as e:
         raise HTTPException(status_code=409, detail=str(e))
 
@@ -99,8 +97,7 @@ def stop_acquisition(
     agent: AgentAPIInterface = Depends(get_agent_interface),
 ):
     try:
-        success = agent.acquisition_stop(acquisition_uuid=acquisition_uuid)
-        return AcquisitionStopResponse(success=success)
+        return agent.acquisition_stop(acquisition_uuid=acquisition_uuid)
     except RuntimeError as e:
         raise HTTPException(status_code=409, detail=str(e))
 

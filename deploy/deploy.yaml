@@ -31,7 +31,7 @@
       when: python_ver.stdout is version(required_python_version, '<')
 
     - name: Check camera_auto_detect in boot config
-      command: grep -E "^camera_auto_detect\s*=\s*1" /boot/firmware/config.txt
+      command: grep -E "^(camera_auto_detect\s*=\s*1|dtoverlay=(imx|ov)[0-9]+)" /boot/firmware/config.txt
       register: camera_config_check
       changed_when: false
       ignore_errors: yes
@@ -39,7 +39,8 @@
     - name: Warn if camera interface may not be enabled
       debug:
         msg: >
-          WARNING: camera_auto_detect=1 not found in /boot/firmware/config.txt.
+          WARNING: neither camera_auto_detect=1 nor a camera dtoverlay found in
+          /boot/firmware/config.txt.
           Run 'sudo raspi-config' -> Interface Options -> Camera to enable it, then reboot.
       when: camera_config_check.rc != 0
 
@@ -68,12 +69,6 @@
           - gpiod
           - python3-picamera2
         state: present
-
-    - name: Install lgpio system dependency (libgpiod2)
-      apt:
-        name: libgpiod2
-        state: present
-      when: ttl_library == 'lgpio'
 
     - name: Install pigpio build dependencies
       apt:
@@ -158,6 +153,7 @@
           - "--exclude=.git"
           - "--exclude=.venv"
           - "--exclude=deploy"
+      notify: Restart rce-agent
 
     - name: Ensure remote package dir is owned by app user
       file:
@@ -180,6 +176,7 @@
         state: present
       become_user: "{{ app_user }}"
       when: ttl_library == 'lgpio'
+      notify: Restart rce-agent
 
     - name: Install rpi-camera-ensemble with pigpio
       pip:
@@ -188,6 +185,7 @@
         state: present
       become_user: "{{ app_user }}"
       when: ttl_library == 'pigpio'
+      notify: Restart rce-agent
 
     - name: Detect boot config path
       stat:
@@ -241,6 +239,7 @@
         owner: "{{ app_user }}"
         group: "{{ app_user }}"
         mode: "0644"
+      notify: Restart rce-agent
 
     - name: Create /data directory
       file:

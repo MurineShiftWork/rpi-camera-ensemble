@@ -21,7 +21,19 @@ ansible-playbook -i inventory.ini deploy.yaml
 
 # Override to pigpio (legacy RPi 4 only)
 ansible-playbook -i inventory.ini deploy.yaml -e ttl_library=pigpio
+
+# Install a downloaded release wheel instead of building one
+ansible-playbook -i inventory.ini deploy.yaml \
+    -e package_wheel=/path/to/rpi_camera_ensemble-0.6.3-py3-none-any.whl
 ```
+
+The package is installed from a wheel so each Pi reports the release it runs
+(`pip show rpi-camera-ensemble`). By default the wheel is built on the control machine from
+`local_package_dir` (the checkout this playbook sits in), which must be a git checkout at a
+release tag (`git checkout v0.6.3`), with `uv`, `python3 -m build` or pip available (checked
+before any Pi is touched; Debian/Ubuntu python3 has no pip by default). A wheel with a dev or
+the fallback version is refused unless `-e allow_dev_build=true`. Only the installed wheel is
+kept in `/opt/rce/dist`.
 
 ## What it does
 
@@ -31,9 +43,10 @@ ansible-playbook -i inventory.ini deploy.yaml -e ttl_library=pigpio
 3. lgpio path (default): no system library or daemon (lgpio uses the GPIO character device
    directly); the service sets `LG_WD` to its runtime dir for lgpio's notify FIFO
 4. pigpio path (`-e ttl_library=pigpio`): builds v79 from source, deploys `pigpiod.service`
-5. Syncs the `rpi-camera-ensemble` package to `/opt/rce`
+5. Builds (or takes) the `rpi-camera-ensemble` wheel and copies it to `/opt/rce/dist`
 6. Creates a venv at `/opt/rce/venv` with `--system-site-packages`
-7. Installs `rpi-camera-ensemble[agent,lgpio]` (or `[agent,pigpio]`) into the venv
+7. Installs the wheel with `[agent,lgpio]` (or `[agent,pigpio]`) into the venv, prints the
+   installed version, and restarts the agent if it changed
 8. Deploys agent config to `/home/pi/.rce/rce-agent.yaml` (hostname → `instance_name`)
 9. Installs and enables `rce-agent.service` (systemd)
 

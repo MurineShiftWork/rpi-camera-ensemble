@@ -5,8 +5,18 @@
   vars:
     required_python_version: "3.11"
 
-    # Path to rpi-camera-ensemble package directory (relative to this playbook)
+    # rpi-camera-ensemble checkout the wheel is built from (relative to this playbook);
+    # it must be a git checkout at a release tag so the wheel carries the release version.
     local_package_dir: ".."
+    # Or a release wheel to install as is (e.g. from the GitHub release assets).
+    package_wheel: ""
+    # Allow a wheel with a dev version (untagged or modified checkout).
+    allow_dev_build: false
+    # Wheel build command up to its output-dir flag, e.g. "/opt/uv/uv build --wheel
+    # --out-dir"; empty finds uv, python3 -m build or pip.
+    wheel_builder_cmd: ""
+    # hatch-vcs fallback in pyproject.toml: a wheel with it was built without git metadata.
+    fallback_version: "0.4.1"
 
     remote_package_dir: "/opt/rce"
     app_venv: "/opt/rce/venv"
@@ -19,6 +29,40 @@
     pigpio_build_dir: "/tmp/pigpio-{{ pigpio_version }}"
 
   tasks:
+
+    # Before touching any Pi: when no wheel is given, the control machine must be able to
+    # build one. Debian/Ubuntu ship python3 without pip, so try uv, then python3 -m build,
+    # then pip.
+    - name: Find a wheel builder on the control machine
+      # uv's installer puts it in ~/.local/bin, which non-login shells (ssh "cmd", cron)
+      # do not have on PATH, so look there too. -e wheel_builder_cmd=... overrides.
+      shell: |
+        if [ -n "{{ wheel_builder_cmd }}" ]; then echo "{{ wheel_builder_cmd }}"; exit 0; fi
+        for uv in "$(command -v uv)" "$HOME/.local/bin/uv" "$HOME/.cargo/bin/uv"; do
+          if [ -n "$uv" ] && [ -x "$uv" ]; then echo "$uv build --wheel --out-dir"; exit 0; fi
+        done
+        if python3 -c "import build" >/dev/null 2>&1; then echo "python3 -m build --wheel --outdir"
+        elif python3 -m pip --version >/dev/null 2>&1; then echo "python3 -m pip wheel --no-deps --wheel-dir"
+        fi
+      args:
+        executable: /bin/bash
+      register: wheel_builder
+      changed_when: false
+      delegate_to: localhost
+      become: false
+      run_once: true
+      when: package_wheel | length == 0
+
+    - name: Fail early without a wheel builder
+      fail:
+        msg: >-
+          No wheel builder on the control machine (uv on PATH or in ~/.local/bin or
+          ~/.cargo/bin, python3 -m build, or pip; PATH was {{ lookup('env', 'PATH') }}).
+          Install uv, pass -e wheel_builder_cmd='<builder> <out-dir flag>', or pass a release
+          wheel: gh release download vX.Y.Z -R MurineShiftWork/rpi-camera-ensemble -p
+          '*.whl', then -e package_wheel=<file>.
+      run_once: true
+      when: package_wheel | length == 0 and wheel_builder.stdout | length == 0
 
     - name: Get installed Python version
       command: python3 -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
@@ -142,26 +186,81 @@
         daemon_reload: yes
       when: ttl_library == 'pigpio'
 
-    - name: Sync rpi-camera-ensemble package to remote
-      synchronize:
-        src: "{{ local_package_dir }}/"
-        dest: "{{ remote_package_dir }}/"
-        delete: yes
-        rsync_opts:
-          - "--exclude=__pycache__"
-          - "--exclude=*.pyc"
-          - "--exclude=.git"
-          - "--exclude=.venv"
-          - "--exclude=deploy"
-      notify: Restart rce-agent
+    # The package is installed from a wheel, so the installed version is the release
+    # version. (Syncing the source tree without .git made hatch-vcs fall back to its
+    # fixed fallback version on every Pi.) The wheel is either given (package_wheel, e.g.
+    # downloaded from the GitHub release) or built here from a tagged checkout.
+    - name: Make a wheel build dir on the control machine
+      tempfile:
+        state: directory
+        suffix: rce-wheel
+      register: wheel_build_dir
+      delegate_to: localhost
+      become: false
+      run_once: true
+      when: package_wheel | length == 0
 
-    - name: Ensure remote package dir is owned by app user
+    - name: Build the rpi-camera-ensemble wheel from the checkout
+      command: >-
+        {{ wheel_builder.stdout }} {{ wheel_build_dir.path }} {{ local_package_dir }}
+      delegate_to: localhost
+      become: false
+      run_once: true
+      changed_when: false
+      when: package_wheel | length == 0
+
+    - name: Find the built wheel
+      find:
+        paths: "{{ wheel_build_dir.path }}"
+        patterns: "rpi_camera_ensemble-*.whl"
+      register: built_wheel
+      delegate_to: localhost
+      become: false
+      run_once: true
+      when: package_wheel | length == 0
+
+    - name: Select the wheel to install
+      set_fact:
+        rce_wheel: >-
+          {{ package_wheel if package_wheel | length > 0
+             else built_wheel.files[0].path }}
+      run_once: true
+
+    - name: Refuse a wheel without a release version
+      vars:
+        rce_wheel_version: "{{ (rce_wheel | basename).split('-')[1] }}"
+      assert:
+        that:
+          - rce_wheel_version != fallback_version
+          - allow_dev_build | bool or ('dev' not in rce_wheel_version
+            and '+' not in rce_wheel_version)
+        fail_msg: >-
+          {{ rce_wheel | basename }} has version {{ rce_wheel_version }}: build from a
+          tagged release checkout with .git (git checkout vX.Y.Z), or pass
+          -e package_wheel=<release wheel>; -e allow_dev_build=true deploys a dev build
+      run_once: true
+
+    - name: Create remote package dir
       file:
-        path: "{{ remote_package_dir }}"
+        path: "{{ remote_package_dir }}/dist"
         state: directory
         owner: "{{ app_user }}"
         group: "{{ app_user }}"
-        recurse: yes
+
+    - name: Copy the wheel to the Pi
+      copy:
+        src: "{{ rce_wheel }}"
+        dest: "{{ remote_package_dir }}/dist/{{ rce_wheel | basename }}"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0644"
+
+    - name: Remove other wheels from the Pi (keep the installed one)
+      shell: >-
+        find {{ remote_package_dir }}/dist -name 'rpi_camera_ensemble-*.whl'
+        ! -name '{{ rce_wheel | basename }}' -print -delete
+      register: pruned_wheels
+      changed_when: pruned_wheels.stdout | length > 0
 
     - name: Create virtualenv with system-site-packages
       command: python3 -m venv --system-site-packages {{ app_venv }}
@@ -169,23 +268,23 @@
         creates: "{{ app_venv }}/bin/activate"
       become_user: "{{ app_user }}"
 
-    - name: Install rpi-camera-ensemble with lgpio
+    - name: Install rpi-camera-ensemble from the wheel
       pip:
-        name: "{{ remote_package_dir }}[agent,lgpio]"
+        name: "{{ remote_package_dir }}/dist/{{ rce_wheel | basename }}[agent,{{ ttl_library }}]"
         virtualenv: "{{ app_venv }}"
         state: present
       become_user: "{{ app_user }}"
-      when: ttl_library == 'lgpio'
+      register: rce_install
       notify: Restart rce-agent
 
-    - name: Install rpi-camera-ensemble with pigpio
-      pip:
-        name: "{{ remote_package_dir }}[agent,pigpio]"
-        virtualenv: "{{ app_venv }}"
-        state: present
-      become_user: "{{ app_user }}"
-      when: ttl_library == 'pigpio'
-      notify: Restart rce-agent
+    - name: Report the installed version
+      command: "{{ app_venv }}/bin/python -c \"import importlib.metadata as m; print(m.version('rpi-camera-ensemble'))\""
+      register: rce_installed_version
+      changed_when: false
+
+    - name: Show the installed version
+      debug:
+        msg: "rpi-camera-ensemble {{ rce_installed_version.stdout }} installed"
 
     - name: Detect boot config path
       stat:

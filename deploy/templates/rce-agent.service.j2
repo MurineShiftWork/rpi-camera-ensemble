@@ -18,6 +18,11 @@ Environment=LG_WD=/run/rce-agent
 ExecStart={{ app_venv }}/bin/rce-agent run --config /home/{{ app_user }}/.rce/rce-agent.yaml
 Restart=on-failure
 RestartSec=5
+# Stop sends SIGTERM to the agent only; it stops a running acquisition, which finalises
+# the video and saves the timing files, then exits. The acquisition child ignores
+# SIGTERM. Whatever is left after TimeoutStopSec is killed.
+KillMode=mixed
+TimeoutStopSec=60
 StandardOutput=journal
 StandardError=journal
 

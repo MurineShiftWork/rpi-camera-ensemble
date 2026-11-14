@@ -21,6 +21,9 @@
     remote_package_dir: "/opt/rce"
     app_venv: "/opt/rce/venv"
     service_name: "rce-agent"
+    agent_api_port: 8876
+    # Restart the agent even when it reports a running acquisition (ends the recording).
+    force_restart: false
     app_user: "pi"
     data_dir: "/data"
 
@@ -31,6 +34,34 @@
     # pigpio source version — only used when ttl_library == 'pigpio'
     pigpio_version: "79"
     pigpio_build_dir: "/tmp/pigpio-{{ pigpio_version }}"
+
+  pre_tasks:
+    # The play restarts the agent on any wheel, config or unit change, which ends a
+    # recording. Ask each agent first and leave a host alone while it acquires. An
+    # agent that does not answer (first install, stopped service) is not checked.
+    - name: Query the agent's acquisition status
+      uri:
+        url: "http://127.0.0.1:{{ agent_api_port }}/api/v1/agent/acquisition/status"
+        return_content: true
+        timeout: 5
+      register: rce_acquisition_status
+      failed_when: false
+      changed_when: false
+      become: false
+      when: not (force_restart | bool)
+
+    - name: Refuse to deploy to an agent with a running acquisition
+      fail:
+        msg: >-
+          The agent on {{ inventory_hostname }} reports a running acquisition
+          ({{ rce_acquisition_status.json.acquisition_uuid | default('uuid unknown') }}).
+          Deploying would restart it and end the recording. Stop the acquisition first,
+          or pass -e force_restart=true to restart anyway.
+      when:
+        - not (force_restart | bool)
+        - rce_acquisition_status.status | default(-1) == 200
+        - rce_acquisition_status.json is defined
+        - rce_acquisition_status.json.running | default(false) | bool
 
   tasks:
 

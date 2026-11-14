@@ -40,6 +40,7 @@ class Agent:
         self._maintenance_threads: list[threading.Thread] = []
         self._api_thread: threading.Thread | None = None
         self._shutdown_event = threading.Event()
+        self._handling_signal = False
 
         # time created, so that can calculate uptime
         self._time_init = datetime.now()
@@ -209,10 +210,35 @@ class Agent:
         )
 
     def _handle_signal(self, signum: int, frame) -> None:
-        """Signal handler for Agent"""
+        """Stop a running acquisition properly, then shut the agent down.
+
+        Note:
+            The acquisition is sent a regular stop with its own UUID, so the video
+            is finalised and the timing files are saved, before the process is
+            destroyed. The stop and destroy budgets of the process manager together
+            stay below the unit's `TimeoutStopSec`, after which systemd kills the
+            whole unit. A second signal while this runs is ignored.
+        """
+        if self._handling_signal:
+            self._logger.warning(f"Received signal {signum} again, still stopping")
+            return
+        self._handling_signal = True
         self._logger.info(f"Received signal {signum}, shutting down...")
-        self.acquisition_process_mgr.destroy_process()
-        self._shutdown_event.set()
+        mgr = self.acquisition_process_mgr
+        try:
+            if mgr.is_running:
+                acquisition_uuid = mgr.get_acquisition_uuid()
+                if acquisition_uuid is not None:
+                    success, error = mgr.stop_acquisition(acquisition_uuid)
+                    self._logger.info(
+                        f"Acquisition stopped on shutdown (success={success}, "
+                        f"error={error})"
+                    )
+            mgr.destroy_process()
+        except Exception:  # noqa: BLE001
+            self._logger.exception("Acquisition not stopped cleanly on shutdown")
+        finally:
+            self._shutdown_event.set()
 
     def run_forever(self) -> None:
         """Main loop"""

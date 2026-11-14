@@ -40,6 +40,22 @@ firmware and libcamera of a rig and usually needs a reboot. The play warns at th
 reboot is pending (`/var/run/reboot-required`, or a newer installed kernel than the running
 one).
 
+## Running acquisitions
+
+The play restarts the agent whenever the wheel, the agent config or the unit changes, and a
+restart ends any recording. Before changing anything, each host asks its agent for
+`/api/v1/agent/acquisition/status` (on the Pi, port `agent_api_port`, default 8876) and
+fails that host if `running` is true; the other hosts carry on. Stop the acquisition and run
+the play again, or pass `-e force_restart=true` to restart anyway. A host whose agent does
+not answer (first install, service stopped) is not checked.
+
+If the agent is stopped during an acquisition anyway (`-e force_restart=true`,
+`systemctl restart`, a reboot), the unit sends SIGTERM to the agent only
+(`KillMode=mixed`). The agent stops the acquisition as a normal stop would, so the video is
+finalised and the frame timestamps, TTL-in and emitter files are saved, then exits. The
+acquisition process ignores SIGTERM and SIGINT and stops only when the agent tells it to.
+systemd kills whatever is still running after `TimeoutStopSec=60`.
+
 ## What it does
 
 1. Checks Python version and GPIO/camera interface availability

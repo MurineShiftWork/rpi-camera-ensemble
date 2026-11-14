@@ -4,6 +4,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import aiohttp
 
@@ -13,6 +14,10 @@ from rpi_camera_ensemble.conductor.models import AgentConnection, AgentStatusRes
 from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
 from rpi_camera_ensemble.config.conductor import ConductorConfig
 from rpi_camera_ensemble.utils.log import setup_logging_to_files
+
+# Extra seconds the conductor waits for a fan-out beyond the HTTP timeout, so the
+# per-agent timeouts, not the wait, decide the result.
+_FAN_OUT_MARGIN_S = 5.0
 
 
 class Conductor:
@@ -41,6 +46,12 @@ class Conductor:
         self._session: aiohttp.ClientSession | None = None
         self._shutdown_event = asyncio.Event()
         self._background_tasks: list[asyncio.Task] = []
+        self._heartbeat_tasks: dict[str, asyncio.Task] = {}
+        # Sessions that started recording or saw a stop attempt; init never reuses
+        # them, so each recording has its own UUID
+        self._closed_session_uuids: set[UUID] = set()
+        # Start of the current recording; the recording limit counts from here
+        self._recording_started_at: datetime | None = None
         self._lock = threading.Lock()
 
         # Logging & directories
@@ -101,7 +112,8 @@ class Conductor:
         """Create AgentClient objects and verify network reachability for each agent.
 
         Reads ``self.ensemble_config.agents`` and raises ``ConnectionError`` for
-        any agent that does not respond within 5 seconds.
+        any agent that does not answer its status endpoint within
+        ``request_timeout``. Starts one heartbeat task per agent if enabled.
         """
         if not self.ensemble_config:
             raise ValueError("No ensemble config loaded")
@@ -115,21 +127,28 @@ class Conductor:
             if agent_name in self.agents:
                 continue
 
-            address = agent_config.api_url.replace("http://", "").replace("//", "/")
-            connection = AgentConnection(
-                name=agent_name,
-                address=address,
+            connection = AgentConnection(name=agent_name, address=agent_config.api_url)
+            agent_client = AgentClient(
+                connection,
+                session=self._session,
+                request_timeout=self.config.request_timeout,
+                init_timeout=self.config.init_timeout,
+                stop_timeout=self.config.stop_timeout,
             )
-            agent_client = AgentClient(connection, session=self._session)
 
             # Verify connectivity
             future = asyncio.run_coroutine_threadsafe(
                 agent_client.is_online(), self._loop
             )
-            if not future.result(timeout=5):
-                raise ConnectionError(f"Agent {agent_name} is not reachable")
+            if not future.result(
+                timeout=self.config.request_timeout + _FAN_OUT_MARGIN_S
+            ):
+                raise ConnectionError(
+                    f"Agent {agent_name} is not reachable at {agent_client.base_url}"
+                )
 
             self.agents[agent_name] = agent_client
+            self._start_heartbeat(agent_client)
 
         # if getattr(self.config, "reset_agents_on_startup", False):
         #     self._logger.info("Resetting all agents on startup")
@@ -192,19 +211,28 @@ class Conductor:
 
     async def _setup_session(self):
         """Initialize shared HTTP session."""
-        timeout = getattr(self.config, "default_timeout", 10.0)
         self._session = aiohttp.ClientSession(
-            timeout=aiohttp.ClientTimeout(total=timeout)
+            timeout=aiohttp.ClientTimeout(total=self.config.request_timeout)
         )
         self._logger.info("Shared session created")
 
-    async def _start_background_tasks(self):
-        """Start background monitoring tasks."""
-        if getattr(self.config, "enable_heartbeat", True):
-            for _, agent in self.agents.items():
-                task = asyncio.create_task(self._task_for_heartbeat(agent))
-                self._background_tasks.append(task)
+    def _start_heartbeat(self, agent: AgentClient) -> None:
+        """Start the heartbeat task for one agent (once per agent)."""
+        if not self.config.enable_heartbeat or self._loop is None:
+            return
+        name = agent.connection.name
+        if name in self._heartbeat_tasks:
+            return
 
+        async def create() -> asyncio.Task:
+            return asyncio.create_task(self._task_for_heartbeat(agent))
+
+        task = asyncio.run_coroutine_threadsafe(create(), self._loop).result(timeout=5)
+        self._heartbeat_tasks[name] = task
+        self._background_tasks.append(task)
+
+    async def _start_background_tasks(self):
+        """Start background monitoring tasks (heartbeats start in setup_agents)."""
         # Start recording limit monitor if configured
         if getattr(self.config, "max_recording_duration_sec", None):
             task = asyncio.create_task(self._task_for_recording_limits())
@@ -265,10 +293,14 @@ class Conductor:
 
     # Generic concurrent executor
 
-    def _execute_concurrent(self, method_name: str, *args, **kwargs) -> dict[str, Any]:
+    def _execute_concurrent(
+        self, method_name: str, *args, _timeout: float | None = None, **kwargs
+    ) -> dict[str, Any]:
         """
         Execute an async method concurrently across all agents.
         Returns dict mapping agent names to results.
+
+        ``_timeout`` is the HTTP timeout of the call (default ``request_timeout``).
         """
 
         async def gather():
@@ -295,20 +327,29 @@ class Conductor:
 
             return output
 
-        timeout = getattr(self.config, "default_timeout", 10.0)
+        timeout = _timeout if _timeout is not None else self.config.request_timeout
         assert self._loop is not None
         future = asyncio.run_coroutine_threadsafe(gather(), self._loop)
-        return future.result(timeout=timeout)
+        return future.result(timeout=timeout + _FAN_OUT_MARGIN_S)
 
     # Coordinated operations (operate on all agents by default)
+
+    def _close_session(self) -> None:
+        """Stop the current session from being reused by a later init."""
+        session = self.ensemble_config.session if self.ensemble_config else None
+        if session is not None:
+            self._closed_session_uuids.add(session.acquisition_uuid)
 
     def initialize_acquisition(
         self, acquisition_path: str | Path, acquisition_name: str
     ) -> dict[str, bool]:
         """Send per-agent acquisition config to all agents without starting recording.
 
-        Generates a fresh session UUID, saves YAML configs to ``data_dir`` if
-        configured, and POSTs the per-agent request to each agent's init endpoint.
+        Reuses the current session if it is still init-only (no recording started,
+        no stop attempted) and has the same path and name, so a retry after a
+        partial init keeps one UUID; otherwise generates a fresh session (UUID and
+        start time). Saves YAML configs to ``data_dir``
+        if configured, and POSTs the per-agent request to each agent's init endpoint.
 
         Args:
             acquisition_path: Relative subdirectory for output files on each agent.
@@ -321,7 +362,14 @@ class Conductor:
             raise ValueError("No ensemble config loaded")
 
         # Generate session if needed
-        if not hasattr(self.ensemble_config, "session_id"):
+        session = self.ensemble_config.session
+        reuse = (
+            session is not None
+            and session.acquisition_uuid not in self._closed_session_uuids
+            and str(session.acquisition_path) == str(Path(acquisition_path))
+            and session.acquisition_name == acquisition_name
+        )
+        if not reuse:
             self.ensemble_config.initialize_session(
                 acquisition_path=acquisition_path,
                 acquisition_name=acquisition_name,
@@ -367,14 +415,19 @@ class Conductor:
 
         assert self._loop is not None
         future = asyncio.run_coroutine_threadsafe(init_all(), self._loop)
-        return future.result(timeout=30.0)
+        return future.result(timeout=self.config.init_timeout + _FAN_OUT_MARGIN_S)
 
     def start_preview(self) -> dict[str, bool]:
         """Start camera preview on all agents (allows auto-exposure to settle)."""
         return self._execute_concurrent("start_preview")
 
     def start_recording(self) -> dict[str, bool]:
-        """Begin video recording and TTL emission on all agents concurrently."""
+        """Begin video recording and TTL emission on all agents concurrently.
+
+        Closes the session for reuse and starts the recording limit timer.
+        """
+        self._close_session()
+        self._recording_started_at = datetime.now()
         return self._execute_concurrent("start_recording")
 
     def stop_acquisition(self) -> dict[str, bool]:
@@ -390,8 +443,16 @@ class Conductor:
             if session:
                 acquisition_uuid = getattr(session, "acquisition_uuid", None)
 
+        # A stop attempt ends the session, whatever the agents answer
+        self._close_session()
+        self._recording_started_at = None
+
         # Pass the UUID to all agents
-        return self._execute_concurrent("stop", acquisition_uuid=acquisition_uuid)
+        return self._execute_concurrent(
+            "stop",
+            acquisition_uuid=acquisition_uuid,
+            _timeout=self.config.stop_timeout,
+        )
 
     # Monitoring
 
@@ -442,7 +503,7 @@ class Conductor:
 
     async def _task_for_heartbeat(self, agent: AgentClient):
         """Background heartbeat for one agent."""
-        interval = getattr(self.config, "heartbeat_interval", 5.0)
+        interval = self.config.heartbeat_interval
 
         while not self._shutdown_event.is_set():
             try:
@@ -456,19 +517,23 @@ class Conductor:
             except TimeoutError:
                 continue
 
-    async def _task_for_recording_limits(self):
-        """Background task to enforce recording limits."""
+    async def _task_for_recording_limits(self) -> None:
+        """Stop all agents when a recording exceeds ``max_recording_duration_sec``.
+
+        Counts from ``start_recording`` (preview time is not counted), separately
+        for each recording, and keeps watching after it enforced the limit.
+        """
         max_duration = getattr(self.config, "max_recording_duration_sec", None)
         if not max_duration:
             return
 
         check_interval = getattr(self.config, "heartbeat_interval", 5.0)
-        warned = False
+        warned_for: datetime | None = None  # recording the 90% warning was for
 
         while not self._shutdown_event.is_set():
             try:
                 session = getattr(self.ensemble_config, "session", None)
-                start_time = getattr(session, "acquisition_start_time", None)
+                start_time = self._recording_started_at
 
                 if start_time:
                     elapsed = (datetime.now() - start_time).total_seconds()
@@ -479,8 +544,9 @@ class Conductor:
                             f"Max recording duration exceeded: "
                             f"{elapsed:.1f}s / {max_duration}s. Stopping all agents."
                         )
-                        # Get acquisition UUID
                         acquisition_uuid = getattr(session, "acquisition_uuid", None)
+                        self._close_session()
+                        self._recording_started_at = None
                         await asyncio.gather(
                             *[
                                 agent.stop(acquisition_uuid=acquisition_uuid)
@@ -488,14 +554,13 @@ class Conductor:
                             ],
                             return_exceptions=True,
                         )
-                        break
-                    elif elapsed >= max_duration * 0.9 and not warned:
+                    elif elapsed >= max_duration * 0.9 and warned_for != start_time:
                         self._logger.warning(
                             "90% of max recording duration reached: "
                             f"{elapsed:.1f}s / {max_duration}s "
                             f"({remaining:.1f}s remaining)"
                         )
-                        warned = True
+                        warned_for = start_time
             except Exception as e:
                 self._logger.error(f"Error checking recording limits: {e}")
 

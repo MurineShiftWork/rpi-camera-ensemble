@@ -66,7 +66,15 @@ class AgentAPIInterface:
         self,
         acquisition_request: AgentAcquisitionRequest,
     ) -> AcquisitionInitResponse:
-        """Creates acquisition process that starts camera"""
+        """Creates acquisition process that starts camera.
+
+        A repeated init for the live acquisition's session UUID succeeds without
+        touching it; see `AcquisitionProcessManager.create_process`.
+        """
+        mgr = self.agent.acquisition_process_mgr
+        if mgr.is_live_acquisition(acquisition_request.session.acquisition_uuid):
+            return AcquisitionInitResponse(success=True, error=None)
+
         # Check disk space
         if not self.agent.has_sufficient_disk_space(
             acquisition_request=acquisition_request

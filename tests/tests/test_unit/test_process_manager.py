@@ -60,3 +60,80 @@ def test_each_acquisition_process_has_its_own_stop_signal():
     first = make()
     first.stop_signal.set()  # what stop and destroy_process do
     assert not make().stop_signal.is_set()
+
+
+class LiveProcess:
+    exitcode: int | None = None
+    stop_signal = DeadProcess.stop_signal
+
+    def is_alive(self):
+        return True
+
+    def join(self, timeout=None):
+        pass
+
+
+def _request(acquisition_uuid):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(session=SimpleNamespace(acquisition_uuid=acquisition_uuid))
+
+
+def test_init_with_the_live_uuid_keeps_the_acquisition():
+    process = LiveProcess()
+    mgr = manager_with(process)
+    mgr._acquisition_uuid = "11111111-1111-1111-1111-111111111111"
+    mgr._initialized = True
+
+    ok, error = mgr.create_process(
+        _request("11111111-1111-1111-1111-111111111111"), acquisition_paths=None
+    )
+    assert (ok, error) == (True, None)
+    assert mgr._process is process
+
+
+def test_init_with_another_uuid_is_refused():
+    process = LiveProcess()
+    mgr = manager_with(process)
+    mgr._acquisition_uuid = "11111111-1111-1111-1111-111111111111"
+    mgr._initialized = True
+
+    ok, error = mgr.create_process(
+        _request("22222222-2222-2222-2222-222222222222"), acquisition_paths=None
+    )
+    assert not ok and "already exists" in error
+    assert mgr._process is process
+
+
+def test_init_with_the_uuid_of_an_init_in_progress_is_refused():
+    mgr = manager_with(LiveProcess())
+    mgr._acquisition_uuid = "11111111-1111-1111-1111-111111111111"
+    mgr._initialized = False
+
+    ok, _ = mgr.create_process(
+        _request("11111111-1111-1111-1111-111111111111"), acquisition_paths=None
+    )
+    assert not ok
+
+
+def test_repeated_init_skips_disk_check_and_paths():
+    from types import SimpleNamespace
+
+    from rpi_camera_ensemble.agent.agent_api_interface import AgentAPIInterface
+
+    mgr = manager_with(LiveProcess())
+    mgr._acquisition_uuid = "11111111-1111-1111-1111-111111111111"
+    mgr._initialized = True
+
+    def unexpected(**kwargs):
+        raise AssertionError("not called for the live acquisition")
+
+    agent = SimpleNamespace(
+        acquisition_process_mgr=mgr,
+        has_sufficient_disk_space=unexpected,
+        create_acquisition_paths=unexpected,
+    )
+    reply = AgentAPIInterface(agent).acquisition_init(  # type: ignore[arg-type]
+        _request("11111111-1111-1111-1111-111111111111")
+    )
+    assert reply.success is True

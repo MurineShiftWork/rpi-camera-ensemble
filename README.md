@@ -14,7 +14,7 @@ Runs a **Conductor** on the acquisition machine that controls one or more **Agen
 - **TTL synchronization**: per-frame GPIO pulses (emitter) and edge-detection timestamps (receiver) via `lgpio` (RPi 4 + RPi 5) or legacy `pigpio`
 - **PiCamera2 backend**: uses the modern `libcamera` stack; preview and recording states
 - **REST API on each agent**: `GET /status`, `POST /agent/acquisition/init`, `POST /agent/acquisition/record`, `POST /agent/acquisition/stop`
-- **Heartbeat monitoring**: background health checks with configurable interval
+- **Heartbeat monitoring**: one background health check per agent, started by `setup_agents()`, with configurable interval
 - **Disk space check**: pre-acquisition guard based on estimated bitrate and free space
 - **CLI**: `rce-agent run/config` entrypoints for systemd or docker-compose deployment
 
@@ -72,7 +72,7 @@ Create a config file (`agent.yaml`):
 ```yaml
 instance_name: cam01
 api_host: 0.0.0.0
-api_port: 8000
+api_port: 8876
 data_dir: /data/recordings
 log_dir: /data/logs
 ```
@@ -111,14 +111,16 @@ with Conductor(config=conductor_cfg, ensemble_config=ensemble_cfg) as conductor:
     conductor.stop_acquisition()
 ```
 
-Ensemble config (`ensemble.yaml`):
+Ensemble config (`ensemble.yaml`). `api_url` is the agent's address; the client adds
+the `/api/v1` prefix (`http://host:port/api/v1` and the older `http://host:port//api/v1`
+also work):
 
 ```yaml
 agents:
   cam01:
-    api_url: http://192.168.1.10:8000
+    api_url: http://192.168.1.10:8876
   cam02:
-    api_url: http://192.168.1.11:8000
+    api_url: http://192.168.1.11:8876
 ```
 
 ---
@@ -130,7 +132,7 @@ TTL is configured per agent inside `ensemble.yaml` under `camera_config.ttl`. De
 ```yaml
 agents:
   cam01:
-    api_url: http://192.168.1.10:8000
+    api_url: http://192.168.1.10:8876
     camera_config:
       ttl:
         library: lgpio

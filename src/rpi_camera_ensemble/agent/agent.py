@@ -27,6 +27,10 @@ from rpi_camera_ensemble.utils.log import setup_logging_to_files
 mp.set_start_method("spawn", force=True)
 
 
+# Bits per second assumed when the encoder config sets no bitrate (encoder default).
+DEFAULT_VIDEO_BITRATE = 10_000_000
+
+
 class Agent:
     """Per-RPi process: hosts the FastAPI server and manages local camera acquisition.
 
@@ -130,17 +134,13 @@ class Agent:
     ) -> bool:
         """Check if there is sufficient disk space for the acquisition."""
         max_time_sec = acquisition_request.settings.max_recording_duration_sec
-        # camera_config_impl = acquisition_request.camera_config.model_dump().
-        # get(acquisition_request.camera_config.backend)
-        # res = camera_config_impl.get("resolution")
-        # fps = camera_config_impl.get("framerate")
-        # pxl = camera_config_impl.get("pixel_format")
-        # TODO: improve estimate and support more parameter sets
-
-        # assumes pixel_format=yuv420, resolution=720p
-        bitrate_fixed_estimate = 5  # Mbps
-        bytes_per_second = bitrate_fixed_estimate / 8 * 1e6
-        video_size = (bytes_per_second * max_time_sec) / 1024**3
+        # The H264 encoder holds the configured bitrate, so the video size is
+        # bitrate x duration (the timestamp and TTL files are negligible).
+        bitrate = (
+            acquisition_request.camera_config.get_camera_params().encoder_params.bitrate
+            or DEFAULT_VIDEO_BITRATE
+        )
+        video_size = (bitrate / 8 * max_time_sec) / 1024**3
 
         # disk usage
         disk_usage = get_data_dir_disk_usage(data_dir=self.config.data_dir)

@@ -36,6 +36,9 @@ class AcquisitionProcessManager:
         self._instance_name = instance_name
 
         self._process: AcquisitionProcess | None = None
+        # Session UUID of the process, and whether its init has succeeded
+        self._acquisition_uuid: str | None = None
+        self._initialized = False
         self._command_queue: mp.Queue | None = None
         self._response_queue: mp.Queue | None = None  # For status responses
         self._log_queue: mp.Queue | None = None
@@ -55,6 +58,14 @@ class AcquisitionProcessManager:
     @property
     def is_running(self) -> bool:
         return self._process is not None and self._process.is_alive()
+
+    def is_live_acquisition(self, acquisition_uuid: str | UUID) -> bool:
+        """True if the process for this session UUID is alive and initialized."""
+        return (
+            self._initialized
+            and self._acquisition_uuid == str(acquisition_uuid)
+            and self.is_running
+        )
 
     # COMMS
     def _log_reader(self) -> None:
@@ -123,9 +134,21 @@ class AcquisitionProcessManager:
         acquisition_paths: AcquisitionPaths,
         init_timeout: float = INIT_TIMEOUT_S,
     ) -> tuple[bool, str | None]:
-        """Start the acquisition process and wait until it reports its init result."""
+        """Start the acquisition process and wait until it reports its init result.
+
+        Init is idempotent per session UUID: a repeated init for the live, initialized
+        acquisition succeeds and leaves it as it is (a conductor retrying a partial
+        ensemble init). Any other init while a process exists fails.
+        """
+        acquisition_uuid = str(acquisition_request.session.acquisition_uuid)
         with self._lock:
             if self._process is not None:
+                if self.is_live_acquisition(acquisition_uuid):
+                    self._logger.info(
+                        f"Acquisition {acquisition_uuid} already initialized; "
+                        "keeping it"
+                    )
+                    return True, None
                 self._logger.info("Process already exists")
                 return False, "an acquisition process already exists"
 
@@ -149,6 +172,8 @@ class AcquisitionProcessManager:
                 log_queue=self._log_queue,
             )
             self._process.start()
+            self._acquisition_uuid = acquisition_uuid
+            self._initialized = False
             self._logger.info("Acquisition process started")
 
         try:
@@ -161,6 +186,7 @@ class AcquisitionProcessManager:
         if not reply.get("success"):
             self.destroy_process()
             return False, reply.get("error") or "acquisition init failed"
+        self._initialized = True
         return True, None
 
     def destroy_process(self, timeout: float = DESTROY_TIMEOUT_S) -> bool:
@@ -203,6 +229,8 @@ class AcquisitionProcessManager:
                 self._log_thread.join(timeout=1)
 
             self._process = None
+            self._acquisition_uuid = None
+            self._initialized = False
             self._command_queue = None
             self._response_queue = None
             self._log_queue = None

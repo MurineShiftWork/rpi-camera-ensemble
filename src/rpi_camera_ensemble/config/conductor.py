@@ -33,11 +33,19 @@ class ConductorConfig(ConfigMixin, BaseModel):
     #  Acquisition can only specify limits below this
     max_recording_duration_sec: float = Field(default=3600 * 3.0, ge=1, le=3600 * 24.0)
 
-    # Heartbeat
+    # Heartbeat: one task per agent, started by setup_agents()
     enable_heartbeat: bool = True
     heartbeat_interval: float = Field(default=5.0, ge=0.1)  # seconds
-    # connection_timeout: float = Field(default=10.0, ge=1.0)  # seconds
-    # retry_attempts: int = Field(default=3, ge=1)  # afterwards raise exception
+
+    # HTTP timeouts (seconds) per request. Each must exceed the agent's own budget
+    # for the call, or the conductor gives up while the Pi is still working and the
+    # next call finds it busy. The agent waits up to 10 s for a preview/record reply.
+    # A hung init takes 30 s, then the process teardown: 15 s for a clean exit plus
+    # 2 s after SIGTERM and 2 s after SIGKILL (49 s). A stop takes 20 s for the reply
+    # plus the same teardown (39 s).
+    request_timeout: float = Field(default=15.0, gt=0)
+    init_timeout: float = Field(default=60.0, gt=0)
+    stop_timeout: float = Field(default=45.0, gt=0)
 
     @field_validator("log_dir", "data_dir", mode="before")
     @staticmethod

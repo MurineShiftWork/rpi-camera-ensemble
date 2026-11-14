@@ -3,15 +3,19 @@ import pytest
 pytest.importorskip("fastapi")  # skip entire module if agent extra not installed
 
 from datetime import timedelta
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
+import rpi_camera_ensemble.agent.agent as agent_module
+from rpi_camera_ensemble.agent.agent import Agent
 from rpi_camera_ensemble.agent.api.factory import create_api
 from rpi_camera_ensemble.config.acquisition import (
     AcquisitionConfigsResponse,
     AcquisitionStatusResponse,
+    AgentAcquisitionRequest,
 )
 from rpi_camera_ensemble.config.agent import AgentConfig
 from rpi_camera_ensemble.config.api_models import (
@@ -203,3 +207,39 @@ def test_post_acquisition_stop_ok(client):
     )
     assert r.status_code == 200
     assert r.json()["success"] is True
+
+
+# ---------------------------------------------------------------------------
+# Agent disk estimate
+
+
+def test_disk_estimate_uses_the_encoder_bitrate(monkeypatch):
+    request = AgentAcquisitionRequest.model_validate(
+        {
+            "session": {"acquisition_path": "rce_test", "acquisition_name": "sess"},
+            "settings": {"max_recording_duration_sec": 3600},
+            "camera_config": {},
+        }
+    )
+
+    def check(free: float, bitrate: int | None = None) -> bool:
+        if bitrate is not None:
+            params = request.camera_config.get_camera_params()
+            params.encoder_params.bitrate = bitrate
+        monkeypatch.setattr(
+            agent_module,
+            "get_data_dir_disk_usage",
+            lambda data_dir: DiskUsageResponse(total_gb=100, used_gb=0, free_gb=free),
+        )
+        fake = SimpleNamespace(
+            config=SimpleNamespace(data_dir="/tmp", instance_name="cam01"),
+            _logger=SimpleNamespace(info=lambda msg: None),
+        )
+        return Agent.has_sufficient_disk_space(fake, request)  # type: ignore[arg-type]
+
+    # 1 h at the default 10 Mbit/s is 4.19 GiB, 5.03 GiB with the 20 % margin
+    assert check(free=5.1) is True
+    assert check(free=4.9) is False
+    # 1 h at 20 Mbit/s needs twice that
+    assert check(free=9.9, bitrate=20_000_000) is False
+    assert check(free=10.1, bitrate=20_000_000) is True

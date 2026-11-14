@@ -103,6 +103,7 @@ dev = [
     "pre-commit",
     "mypy",
     "types-PyYAML",
+    "aiohttp",
 ]
 docs = [
     "mkdocs-material",

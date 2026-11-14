@@ -17,28 +17,46 @@ the network round-trip to each RPi happens in parallel rather than sequentially.
 
 The conductor is configured via `ConductorConfig` (timeouts, heartbeat, log directory)
 and the ensemble via `EnsembleAcquisitionConfig` (one `AgentAcquisitionConfig` entry
-per RPi, each specifying the agent API URL and camera settings).
+per RPi, each specifying the agent URL and camera settings). The `AgentClient` owns
+the `/api/v1` prefix: `api_url` may be `http(s)://host:port` with or without it.
+
+Each HTTP request has its own timeout, set above what the agent itself allows for that
+call, so the conductor does not give up while a Pi is still working:
+
+| `ConductorConfig` field | Default | Agent budget |
+|---|---|---|
+| `request_timeout` (status, preview, record) | 15 s | 10 s per command |
+| `init_timeout` | 60 s | 30 s camera init and warmup, plus process teardown on failure (15 s, then 2 s each after SIGTERM and SIGKILL) |
+| `stop_timeout` | 45 s | 20 s stop and save, plus the same process teardown |
 
 ## Session lifecycle
 
 A typical recording session follows four steps:
 
-1. **`Conductor.start()`** - starts the background event loop, HTTP session, and
-   optional heartbeat monitoring. If you use the conductor as a context manager this is
-   called automatically on `__enter__`.
+1. **`Conductor.start()`** - starts the background event loop and HTTP session. If
+   you use the conductor as a context manager this is called automatically on
+   `__enter__`.
 
 2. **`Conductor.setup_agents()`** - reads `EnsembleAcquisitionConfig.agents`, creates
-   an `AgentClient` for each entry, and verifies network reachability with a 5-second
-   timeout. A `ConnectionError` is raised for any unreachable agent.
+   an `AgentClient` for each entry, and verifies that each agent answers its status
+   endpoint with a 2xx within `request_timeout`. A `ConnectionError` is raised for any
+   unreachable agent. Each agent then gets its own heartbeat task (every
+   `heartbeat_interval` seconds, if `enable_heartbeat`).
 
 3. **`Conductor.initialize_acquisition(acquisition_path, acquisition_name)`** - calls
    `EnsembleAcquisitionConfig.initialize_session()` to attach a fresh UUID and
    start timestamp, serializes per-agent YAML configs to `data_dir`, then POSTs the
    per-agent `AgentAcquisitionRequest` payload to every agent concurrently. Agents
    configure their camera and output paths at this point but do not yet record.
+   A session that is still init-only (no recording started, no stop attempted) with
+   the same path and name is kept, so a retry after a partial init keeps one UUID;
+   an agent that already holds that UUID answers the repeated init with success and
+   leaves its acquisition as it is, while an init with another UUID is refused.
 
 4. **`Conductor.start_recording()`** - signals every agent to begin video capture and
    TTL emission simultaneously. Returns a dict mapping agent name to success status.
+   The `max_recording_duration_sec` limit counts from here, once per recording
+   (preview time does not count); when it is exceeded the conductor stops all agents.
 
 To end a session call **`Conductor.stop_acquisition()`**, which sends the session UUID
 to every agent as a guard against stale stop requests. `Conductor.stop()` (or

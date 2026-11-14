@@ -66,6 +66,7 @@ include = [
     "/README.md",
     "/LICENSE",
     "/pyproject.toml",
+    "/openapi.json",
     "/CITATION.cff",
     "/VERSION",
 ]

@@ -7,6 +7,9 @@
 *.yaml
 *.json
 
+# The committed agent API schema
+!/openapi.json
+
 # Allow test fixtures regardless of extension
 !tests/fixtures/
 !tests/fixtures/**

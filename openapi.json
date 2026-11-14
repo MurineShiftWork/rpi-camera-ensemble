@@ -1,0 +1,1719 @@
+{
+  "components": {
+    "schemas": {
+      "AcquisitionConfigsResponse": {
+        "properties": {
+          "camera_config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "camera_controls": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Controls"
+          },
+          "paths": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AcquisitionPaths"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "response_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Error"
+          },
+          "running": {
+            "default": false,
+            "title": "Running",
+            "type": "boolean"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AcquisitionSession"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AcquisitionSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "AcquisitionConfigsResponse",
+        "type": "object"
+      },
+      "AcquisitionDebugInfo": {
+        "properties": {
+          "actual_framerate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Framerate"
+          },
+          "frame_callback_errors": {
+            "default": 0,
+            "title": "Frame Callback Errors",
+            "type": "integer"
+          },
+          "frame_gaps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame Gaps"
+          },
+          "frames": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frames"
+          },
+          "frames_missed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frames Missed"
+          },
+          "max_frame_gap_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Frame Gap Ms"
+          },
+          "seconds_since_last_frame": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds Since Last Frame"
+          },
+          "ttl_out_dropped": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ttl Out Dropped"
+          }
+        },
+        "title": "AcquisitionDebugInfo",
+        "type": "object"
+      },
+      "AcquisitionInitResponse": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "AcquisitionInitResponse",
+        "type": "object"
+      },
+      "AcquisitionPaths": {
+        "description": "Paths of the files one agent writes for one acquisition.\n\nPath pattern (see ``rpi_camera_ensemble.naming``):\n    data_root /\n        acquisition_path /\n            {basename}.rce.{instance}.{timestamp}.{filetype}",
+        "properties": {
+          "acquisition_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "path",
+                "type": "string"
+              }
+            ],
+            "title": "Acquisition Path"
+          },
+          "basename": {
+            "title": "Basename",
+            "type": "string"
+          },
+          "data_root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "path",
+                "type": "string"
+              }
+            ],
+            "title": "Data Root"
+          },
+          "instance_name": {
+            "title": "Instance Name",
+            "type": "string"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data_root",
+          "acquisition_path",
+          "basename",
+          "instance_name"
+        ],
+        "title": "AcquisitionPaths",
+        "type": "object"
+      },
+      "AcquisitionSession": {
+        "additionalProperties": false,
+        "description": "Runtime session metadata (auto-generated).",
+        "properties": {
+          "acquisition_name": {
+            "title": "Acquisition Name",
+            "type": "string"
+          },
+          "acquisition_path": {
+            "format": "path",
+            "title": "Acquisition Path",
+            "type": "string"
+          },
+          "acquisition_start_time": {
+            "format": "date-time",
+            "title": "Acquisition Start Time",
+            "type": "string"
+          },
+          "acquisition_uuid": {
+            "format": "uuid",
+            "title": "Acquisition Uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acquisition_path",
+          "acquisition_name"
+        ],
+        "title": "AcquisitionSession",
+        "type": "object"
+      },
+      "AcquisitionSettings": {
+        "additionalProperties": false,
+        "description": "Shared acquisition settings applied to every agent in the ensemble.",
+        "properties": {
+          "max_recording_duration_sec": {
+            "default": 10800.0,
+            "maximum": 86400.0,
+            "minimum": 1.0,
+            "title": "Max Recording Duration Sec",
+            "type": "number"
+          }
+        },
+        "title": "AcquisitionSettings",
+        "type": "object"
+      },
+      "AcquisitionStartPreviewResponse": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "AcquisitionStartPreviewResponse",
+        "type": "object"
+      },
+      "AcquisitionStartRecordResponse": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "AcquisitionStartRecordResponse",
+        "type": "object"
+      },
+      "AcquisitionStatusResponse": {
+        "properties": {
+          "acquisition_uuid": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquisition Uuid"
+          },
+          "camera_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Error"
+          },
+          "debug_info": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AcquisitionDebugInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "instance_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instance Name"
+          },
+          "response_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Error"
+          },
+          "running": {
+            "default": false,
+            "title": "Running",
+            "type": "boolean"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "title": "AcquisitionStatusResponse",
+        "type": "object"
+      },
+      "AcquisitionStopResponse": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "AcquisitionStopResponse",
+        "type": "object"
+      },
+      "AgentAcquisitionRequest": {
+        "additionalProperties": false,
+        "description": "What gets POSTed to agent.",
+        "properties": {
+          "camera_config": {
+            "$ref": "#/components/schemas/CameraConfig"
+          },
+          "session": {
+            "$ref": "#/components/schemas/AcquisitionSession"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/AcquisitionSettings"
+          }
+        },
+        "required": [
+          "session",
+          "settings",
+          "camera_config"
+        ],
+        "title": "AgentAcquisitionRequest",
+        "type": "object"
+      },
+      "AgentCapabilities": {
+        "description": "What the agent's Pi offers, detected once at agent start.",
+        "properties": {
+          "board_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Board Model"
+          },
+          "camera_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Camera Models",
+            "type": "array"
+          },
+          "gpio_libraries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gpio Libraries",
+            "type": "array"
+          }
+        },
+        "title": "AgentCapabilities",
+        "type": "object"
+      },
+      "AgentConfig": {
+        "additionalProperties": false,
+        "description": "Configuration for the per-RPi agent process (API host, directories, logging).\n\nLoad from YAML with ``AgentConfig.from_yaml(path)`` or generate a template\nwith ``rce-agent config --to-template agent.yaml``.\nThe ``instance_name`` field must be unique across the ensemble (e.g. ``\"rpi-01\"``).\n\n``api_token`` (or ``$RCE_API_TOKEN``) is the bearer token the API requires on\ncommands, logs and config; without one the API is open and the agent warns at\nstart. It is shown masked by ``/agent/config``.",
+        "properties": {
+          "api_host": {
+            "default": "0.0.0.0",
+            "title": "Api Host",
+            "type": "string"
+          },
+          "api_port": {
+            "default": 8876,
+            "maximum": 65535.0,
+            "minimum": 1024.0,
+            "title": "Api Port",
+            "type": "integer"
+          },
+          "api_token": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Token"
+          },
+          "data_dir": {
+            "default": ".",
+            "format": "path",
+            "title": "Data Dir",
+            "type": "string"
+          },
+          "debug": {
+            "default": false,
+            "title": "Debug",
+            "type": "boolean"
+          },
+          "instance_name": {
+            "title": "Instance Name",
+            "type": "string"
+          },
+          "log_check_interval": {
+            "default": 600,
+            "title": "Log Check Interval",
+            "type": "integer"
+          },
+          "log_dir": {
+            "default": ".",
+            "format": "path",
+            "title": "Log Dir",
+            "type": "string"
+          },
+          "log_level": {
+            "default": "DEBUG",
+            "title": "Log Level",
+            "type": "string"
+          },
+          "max_log_dir_size": {
+            "default": 1073741824,
+            "title": "Max Log Dir Size",
+            "type": "integer"
+          },
+          "max_log_files": {
+            "default": 1000,
+            "title": "Max Log Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "instance_name"
+        ],
+        "title": "AgentConfig",
+        "type": "object"
+      },
+      "AgentInfoResponse": {
+        "description": "Identity and API contract of an agent, read by the conductor at setup.",
+        "properties": {
+          "api_schema_version": {
+            "title": "Api Schema Version",
+            "type": "integer"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/AgentCapabilities"
+          },
+          "instance_name": {
+            "title": "Instance Name",
+            "type": "string"
+          },
+          "rce_version": {
+            "title": "Rce Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rce_version",
+          "api_schema_version",
+          "instance_name"
+        ],
+        "title": "AgentInfoResponse",
+        "type": "object"
+      },
+      "AgentStatusResponse": {
+        "properties": {
+          "disk_usage": {
+            "$ref": "#/components/schemas/DiskUsageResponse"
+          },
+          "instance_name": {
+            "title": "Instance Name",
+            "type": "string"
+          },
+          "status": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Status",
+            "type": "object"
+          },
+          "uptime": {
+            "anyOf": [
+              {
+                "format": "duration",
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Uptime"
+          }
+        },
+        "required": [
+          "instance_name",
+          "uptime",
+          "disk_usage",
+          "status"
+        ],
+        "title": "AgentStatusResponse",
+        "type": "object"
+      },
+      "CameraBackend": {
+        "enum": [
+          "picamera2"
+        ],
+        "title": "CameraBackend",
+        "type": "string"
+      },
+      "CameraConfig": {
+        "additionalProperties": false,
+        "description": "Camera backend selection, warmup policy, and TTL sync settings for one agent.\n\nThe instance name is supplied by the ``agents`` dict key in\n``EnsembleAcquisitionConfig``. Defaults to ``picamera2`` backend with\nauto-created ``Picamera2Params``.",
+        "properties": {
+          "backend": {
+            "$ref": "#/components/schemas/CameraBackend",
+            "default": "picamera2"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "freeze_camera_controls_before_recording": {
+            "default": true,
+            "title": "Freeze Camera Controls Before Recording",
+            "type": "boolean"
+          },
+          "min_warmup_before_recording": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 2.0,
+            "title": "Min Warmup Before Recording"
+          },
+          "picamera2": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Picamera2Params"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preview_stream_enabled": {
+            "default": true,
+            "title": "Preview Stream Enabled",
+            "type": "boolean"
+          },
+          "ttl": {
+            "$ref": "#/components/schemas/TTLParams"
+          }
+        },
+        "title": "CameraConfig",
+        "type": "object"
+      },
+      "DiskUsageResponse": {
+        "properties": {
+          "free_gb": {
+            "title": "Free Gb",
+            "type": "number"
+          },
+          "total_gb": {
+            "title": "Total Gb",
+            "type": "number"
+          },
+          "used_gb": {
+            "title": "Used Gb",
+            "type": "number"
+          }
+        },
+        "required": [
+          "total_gb",
+          "used_gb",
+          "free_gb"
+        ],
+        "title": "DiskUsageResponse",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Picamera2Controls": {
+        "additionalProperties": false,
+        "description": "Picamera2 runtime controls.",
+        "properties": {
+          "AeEnable": {
+            "default": true,
+            "title": "Aeenable",
+            "type": "boolean"
+          },
+          "AeExposureMode": {
+            "default": 1,
+            "title": "Aeexposuremode",
+            "type": "integer"
+          },
+          "AwbEnable": {
+            "default": true,
+            "title": "Awbenable",
+            "type": "boolean"
+          },
+          "NoiseReductionMode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 1,
+            "title": "Noisereductionmode"
+          },
+          "Saturation": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 0,
+            "title": "Saturation"
+          }
+        },
+        "title": "Picamera2Controls",
+        "type": "object"
+      },
+      "Picamera2EncoderParams": {
+        "additionalProperties": false,
+        "description": "Video encoder configuration.",
+        "properties": {
+          "bitrate": {
+            "default": 10000000,
+            "description": "Bitrate in bits/sec (e.g., 10Mbps)",
+            "title": "Bitrate",
+            "type": "integer"
+          },
+          "iperiod": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 30,
+            "description": "Keyframe interval (frames)",
+            "title": "Iperiod"
+          },
+          "repeat": {
+            "default": true,
+            "description": "Repeat encoding for streaming",
+            "title": "Repeat",
+            "type": "boolean"
+          }
+        },
+        "title": "Picamera2EncoderParams",
+        "type": "object"
+      },
+      "Picamera2Params": {
+        "additionalProperties": false,
+        "description": "Picamera2-specific parameters.",
+        "properties": {
+          "controls": {
+            "$ref": "#/components/schemas/Picamera2Controls"
+          },
+          "encoder_params": {
+            "$ref": "#/components/schemas/Picamera2EncoderParams"
+          },
+          "encoder_type": {
+            "$ref": "#/components/schemas/Picamera2VideoEncoder",
+            "default": "h264_ttl"
+          },
+          "framerate": {
+            "default": 100,
+            "minimum": 1.0,
+            "title": "Framerate",
+            "type": "integer"
+          },
+          "pixel_format": {
+            "default": "YUV420",
+            "title": "Pixel Format",
+            "type": "string"
+          },
+          "preview_stream": {
+            "$ref": "#/components/schemas/Picamera2StreamParams"
+          },
+          "resolution": {
+            "default": [
+              960,
+              720
+            ],
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Resolution",
+            "type": "array"
+          },
+          "sensor_mode": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sensor Mode"
+          },
+          "video_config": {
+            "$ref": "#/components/schemas/Picamera2VideoConfig"
+          }
+        },
+        "title": "Picamera2Params",
+        "type": "object"
+      },
+      "Picamera2StreamParams": {
+        "additionalProperties": false,
+        "description": "Network streaming configuration.",
+        "properties": {
+          "endpoint": {
+            "default": "/stream.mjpg",
+            "title": "Endpoint",
+            "type": "string"
+          },
+          "host": {
+            "default": "0.0.0.0",
+            "title": "Host",
+            "type": "string"
+          },
+          "max_framerate": {
+            "default": 20,
+            "minimum": 1.0,
+            "title": "Max Framerate",
+            "type": "integer"
+          },
+          "pixel_format": {
+            "default": "YUV420",
+            "title": "Pixel Format",
+            "type": "string"
+          },
+          "port": {
+            "default": 8001,
+            "maximum": 65535.0,
+            "minimum": 1024.0,
+            "title": "Port",
+            "type": "integer"
+          },
+          "quality": {
+            "default": 70,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Quality",
+            "type": "integer"
+          },
+          "resolution": {
+            "default": [
+              640,
+              480
+            ],
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Resolution",
+            "type": "array"
+          }
+        },
+        "title": "Picamera2StreamParams",
+        "type": "object"
+      },
+      "Picamera2VideoConfig": {
+        "additionalProperties": false,
+        "description": "Picamera2 video configuration.",
+        "properties": {
+          "buffer_count": {
+            "anyOf": [
+              {
+                "maximum": 24.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 24,
+            "title": "Buffer Count"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display"
+          },
+          "encode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "main",
+            "title": "Encode"
+          },
+          "transform": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Transform",
+            "type": "object"
+          }
+        },
+        "title": "Picamera2VideoConfig",
+        "type": "object"
+      },
+      "Picamera2VideoEncoder": {
+        "description": "Video encoder selection.",
+        "enum": [
+          "h264",
+          "h264_ttl"
+        ],
+        "title": "Picamera2VideoEncoder",
+        "type": "string"
+      },
+      "TTLLibrary": {
+        "enum": [
+          "lgpio",
+          "pigpio"
+        ],
+        "title": "TTLLibrary",
+        "type": "string"
+      },
+      "TTLOutMode": {
+        "description": "How the frame pulse is produced.\n\n``queue``: lgpio's TX thread times the pulse (non-blocking; the queue can fill at\nhigh frame rates). ``direct``: the frame callback drives the pin high, busy-waits\nthe pulse width and drives it low (no queue; blocks the camera thread for the\npulse width).",
+        "enum": [
+          "queue",
+          "direct"
+        ],
+        "title": "TTLOutMode",
+        "type": "string"
+      },
+      "TTLParams": {
+        "additionalProperties": false,
+        "description": "GPIO pin and timing settings for TTL frame-sync pulses.\n\n``out_pin`` emits a pulse on every encoded frame; ``in_pin`` records edge\ntimestamps from an external trigger source. Set ``gpiochip=4`` on RPi 5\n(RP1 southbridge) and ``gpiochip=0`` on RPi 4.",
+        "properties": {
+          "gpiochip": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Gpiochip",
+            "type": "integer"
+          },
+          "in_pin": {
+            "anyOf": [
+              {
+                "maximum": 40.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 23,
+            "title": "In Pin"
+          },
+          "library": {
+            "$ref": "#/components/schemas/TTLLibrary",
+            "default": "lgpio"
+          },
+          "out_duration_us": {
+            "default": 1000,
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Out Duration Us",
+            "type": "integer"
+          },
+          "out_mode": {
+            "$ref": "#/components/schemas/TTLOutMode",
+            "default": "queue"
+          },
+          "out_pin": {
+            "anyOf": [
+              {
+                "maximum": 40.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 25,
+            "title": "Out Pin"
+          }
+        },
+        "title": "TTLParams",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "_FailureBody": {
+        "description": "Body of every failed acquisition command (same shape as a success).",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "success": {
+            "default": false,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "title": "_FailureBody",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "description": "Agent API token",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "summary": "API for managing RPi Camera Ensemble Agent",
+    "title": "RPi Camera Ensemble: Agent API - agent"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/agent/acquisition/config": {
+      "get": {
+        "operationId": "get_acquisition_configs_api_v1_agent_acquisition_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcquisitionConfigsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Acquisition Configs",
+        "tags": [
+          "acquisition"
+        ]
+      }
+    },
+    "/api/v1/agent/acquisition/init": {
+      "post": {
+        "operationId": "init_acquisition_process_api_v1_agent_acquisition_init_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentAcquisitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcquisitionInitResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Missing or invalid API token"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Wrong state or UUID mismatch"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Invalid request or config"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Camera or process failure"
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Not enough storage"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Init Acquisition Process",
+        "tags": [
+          "acquisition"
+        ]
+      }
+    },
+    "/api/v1/agent/acquisition/preview": {
+      "post": {
+        "operationId": "start_preview_api_v1_agent_acquisition_preview_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcquisitionStartPreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Missing or invalid API token"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Wrong state or UUID mismatch"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Invalid request or config"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Camera or process failure"
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Not enough storage"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Preview",
+        "tags": [
+          "acquisition"
+        ]
+      }
+    },
+    "/api/v1/agent/acquisition/record": {
+      "post": {
+        "operationId": "start_recording_api_v1_agent_acquisition_record_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcquisitionStartRecordResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Missing or invalid API token"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Wrong state or UUID mismatch"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Invalid request or config"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Camera or process failure"
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Not enough storage"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Recording",
+        "tags": [
+          "acquisition"
+        ]
+      }
+    },
+    "/api/v1/agent/acquisition/status": {
+      "get": {
+        "operationId": "get_status_api_v1_agent_acquisition_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcquisitionStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Status",
+        "tags": [
+          "acquisition"
+        ]
+      }
+    },
+    "/api/v1/agent/acquisition/stop": {
+      "post": {
+        "operationId": "stop_acquisition_api_v1_agent_acquisition_stop_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "acquisition_uuid",
+            "required": true,
+            "schema": {
+              "title": "Acquisition Uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcquisitionStopResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Missing or invalid API token"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Wrong state or UUID mismatch"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Invalid request or config"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Camera or process failure"
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Not enough storage"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Stop Acquisition",
+        "tags": [
+          "acquisition"
+        ]
+      }
+    },
+    "/api/v1/agent/acquisition/uuid": {
+      "get": {
+        "operationId": "get_acquisition_uuid_api_v1_agent_acquisition_uuid_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Acquisition Uuid Api V1 Agent Acquisition Uuid Get",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Acquisition Uuid",
+        "tags": [
+          "acquisition"
+        ]
+      }
+    },
+    "/api/v1/agent/config": {
+      "get": {
+        "description": "Get the configuration of the agent.",
+        "operationId": "get_agent_config_api_v1_agent_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Agent Config",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/v1/agent/info": {
+      "get": {
+        "description": "Version, API schema version, instance name and capabilities of the agent.",
+        "operationId": "get_info_api_v1_agent_info_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInfoResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Info",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/v1/agent/logs": {
+      "get": {
+        "description": "Get the logs of the agent.",
+        "operationId": "get_logs_api_v1_agent_logs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Logs Api V1 Agent Logs Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Logs",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/v1/agent/status": {
+      "get": {
+        "description": "Get the status of the agent.",
+        "operationId": "get_status_api_v1_agent_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Status",
+        "tags": [
+          "agent"
+        ]
+      }
+    }
+  }
+}

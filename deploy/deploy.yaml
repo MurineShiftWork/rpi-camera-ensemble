@@ -24,8 +24,8 @@
     agent_api_port: 8876
     # Restart the agent even when it reports a running acquisition (ends the recording).
     force_restart: false
-    app_user: "pi"
-    data_dir: "/data"
+    # app_user, data_dir and agent_log_dir are in group_vars/all.yaml so a host can
+    # override them in the inventory (play vars would take precedence over host vars).
 
     # Full OS dist-upgrade (kernel, firmware, libcamera); off so an app deploy leaves the
     # OS and camera stack of a rig as it is.
@@ -151,7 +151,17 @@
           - rpicam-apps
           - gpiod
           - python3-picamera2
+          # setfacl: tasks that become an app_user other than the login user hand it
+          # their temporary files through an ACL.
+          - acl
         state: present
+
+    - name: Add the agent user to the camera and GPIO groups
+      user:
+        name: "{{ app_user }}"
+        groups: [video, gpio]
+        append: true
+      notify: Restart rce-agent
 
     - name: Install pigpio build dependencies
       apt:
@@ -216,6 +226,9 @@
         group: root
         mode: "0644"
       when: ttl_library == 'pigpio'
+      notify:
+        - Reload systemd
+        - Restart pigpiod
 
     - name: Enable and start pigpiod daemon
       systemd:
@@ -459,6 +472,16 @@
         group: "{{ app_user }}"
         mode: "0755"
 
+    # The unit makes the file system read-only for the agent except these two dirs,
+    # which must exist when it starts.
+    - name: Create the agent log directory
+      file:
+        path: "{{ agent_log_dir }}"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0755"
+
     - name: Deploy rce-agent systemd service
       template:
         src: templates/rce-agent.service.j2
@@ -480,6 +503,11 @@
     - name: Reload systemd
       systemd:
         daemon_reload: yes
+
+    - name: Restart pigpiod
+      systemd:
+        name: pigpiod
+        state: restarted
 
     - name: Restart rce-agent
       systemd:

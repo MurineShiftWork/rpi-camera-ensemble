@@ -4,7 +4,8 @@ After=network.target
 
 [Service]
 Type=forking
-ExecStart=/usr/local/bin/pigpiod
+# -l: listen on localhost only; the agent is the only client.
+ExecStart=/usr/local/bin/pigpiod -l
 ExecStop=/bin/systemctl kill pigpiod
 PIDFile=/var/run/pigpio.pid
 Restart=on-failure

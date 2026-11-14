@@ -2,5 +2,5 @@ instance_name: {{ ansible_hostname }}
 api_host: 0.0.0.0
 api_port: {{ agent_api_port }}
 data_dir: {{ data_dir }}
-log_dir: /home/{{ app_user }}/rce_log
+log_dir: {{ agent_log_dir }}
 log_level: INFO

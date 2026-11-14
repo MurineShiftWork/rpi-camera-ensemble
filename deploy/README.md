@@ -56,6 +56,25 @@ finalised and the frame timestamps, TTL-in and emitter files are saved, then exi
 acquisition process ignores SIGTERM and SIGINT and stops only when the agent tells it to.
 systemd kills whatever is still running after `TimeoutStopSec=60`.
 
+## Service user and sandbox
+
+The agent runs as `app_user` (default `pi`). The play adds it to `video` (camera:
+`/dev/media*`, `/dev/video*`, `/dev/dma_heap/*`) and `gpio` (`/dev/gpiochip*`), and the unit
+sets the same groups as `SupplementaryGroups`, so access does not depend on the user's login
+groups. A dedicated user works the same way: `-e app_user=rce` creates it with a home dir for
+the agent config; the data dir then belongs to it. The play installs `acl`, which Ansible needs
+to run tasks as a user other than the one it logs in as.
+
+The unit sandboxes the agent: `NoNewPrivileges=yes`, `ProtectSystem=strict` with only
+`data_dir` and `agent_log_dir` writable (plus its runtime dir `/run/rce-agent`), and
+`PrivateTmp=yes`. Both dirs must exist when the unit starts; the play creates them. The unit
+also waits for the mount that holds `data_dir` (`RequiresMountsFor`). `app_user`, `data_dir`
+and `agent_log_dir` are in `group_vars/all.yaml`; set them per host in the inventory and the
+agent config and the unit's `ReadWritePaths` follow. A hand-edited agent config that points
+elsewhere needs the unit changed to match.
+
+`pigpiod` (pigpio path only) runs with `-l` and listens on localhost only.
+
 ## What it does
 
 1. Checks Python version and GPIO/camera interface availability

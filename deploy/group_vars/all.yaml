@@ -15,3 +15,12 @@ gpiochip: 0
 # Pi 5 ignores it.
 boot_cma_mb: 512
 boot_gpu_mem: ""
+
+# The agent runs as app_user, which is added to the video and gpio groups for the
+# camera and GPIO devices. A dedicated user (e.g. "rce") works the same way; it is
+# created with a home dir that holds the agent config. data_dir and agent_log_dir are
+# the only dirs the sandboxed unit can write; set any of these per host in the
+# inventory and the agent config and the unit follow.
+app_user: "pi"
+data_dir: "/data"
+agent_log_dir: "/home/{{ app_user }}/rce_log"

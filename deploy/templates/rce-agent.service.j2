@@ -5,9 +5,14 @@ After=network.target{% if ttl_library == 'pigpio' %} pigpiod.service{% endif %}
 {% if ttl_library == 'pigpio' %}
 Requires=pigpiod.service
 {% endif %}
+# Wait for the mount that holds the data dir (e.g. an external disk) instead of
+# writing recordings to the root file system underneath it.
+RequiresMountsFor={{ data_dir }}
 
 [Service]
 User={{ app_user }}
+# Camera (/dev/media*, /dev/video*, /dev/dma_heap) and GPIO (/dev/gpiochip*) access.
+SupplementaryGroups=video gpio
 WorkingDirectory=/home/{{ app_user }}
 RuntimeDirectory=rce-agent
 {% if ttl_library == 'lgpio' %}
@@ -25,6 +30,13 @@ KillMode=mixed
 TimeoutStopSec=60
 StandardOutput=journal
 StandardError=journal
+
+# Sandbox: the file system is read-only for the agent except the data and log dirs
+# and its runtime dir; /dev stays as is for the camera and GPIO devices.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths={{ data_dir }} {{ agent_log_dir }}
+PrivateTmp=yes
 
 [Install]
 WantedBy=multi-user.target

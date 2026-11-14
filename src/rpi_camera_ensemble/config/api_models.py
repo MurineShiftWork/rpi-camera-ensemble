@@ -42,18 +42,30 @@ class AgentInfoResponse(BaseModel):
 class AcquisitionInitResponse(BaseModel):
     success: bool = Field()
     error: str | None = Field(default=None)
+    # Set on failure: wrong_state, uuid_mismatch, invalid_request,
+    # acquisition_failed or insufficient_storage
+    error_code: str | None = Field(default=None)
 
 
 class AcquisitionStartPreviewResponse(BaseModel):
     success: bool = Field()
     error: str | None = Field(default=None)
+    # Set on failure: wrong_state, uuid_mismatch, invalid_request,
+    # acquisition_failed or insufficient_storage
+    error_code: str | None = Field(default=None)
 
 
 class AcquisitionStartRecordResponse(BaseModel):
     success: bool = Field()
     error: str | None = Field(default=None)
+    # Set on failure: wrong_state, uuid_mismatch, invalid_request,
+    # acquisition_failed or insufficient_storage
+    error_code: str | None = Field(default=None)
 
 
 class AcquisitionStopResponse(BaseModel):
     success: bool = Field()
     error: str | None = Field(default=None)
+    # Set on failure: wrong_state, uuid_mismatch, invalid_request,
+    # acquisition_failed or insufficient_storage
+    error_code: str | None = Field(default=None)

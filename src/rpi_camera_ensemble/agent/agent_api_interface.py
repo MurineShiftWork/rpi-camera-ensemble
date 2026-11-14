@@ -70,7 +70,14 @@ def failure_status_code(error_code: str | None) -> int:
 
 def _checked(response_type: type[R], reply: CommandReply) -> R:
     """The response for a successful reply; raise ``AcquisitionRequestError`` else."""
-    response = cast(R, response_type(success=reply["success"], error=reply["error"]))
+    response = cast(
+        R,
+        response_type(
+            success=reply["success"],
+            error=reply["error"],
+            error_code=None if reply["success"] else reply["error_code"],
+        ),
+    )
     if reply["success"]:
         return response
     raise AcquisitionRequestError(failure_status_code(reply["error_code"]), response)
@@ -134,6 +141,15 @@ class AgentAPIInterface:
         mgr = self.agent.acquisition_process_mgr
         if mgr.is_live_acquisition(acquisition_request.session.acquisition_uuid):
             return AcquisitionInitResponse(success=True, error=None)
+
+        # The request model refuses absolute paths and '..'; this also catches a
+        # symlink inside data_dir that points out of it
+        try:
+            self.agent.acquisition_dir(acquisition_request.session.acquisition_path)
+        except ValueError as e:
+            return _checked(
+                AcquisitionInitResponse, failed_reply(str(e), INVALID_REQUEST)
+            )
 
         # Check disk space
         if not self.agent.has_sufficient_disk_space(

@@ -210,7 +210,7 @@ def test_get_acquisition_config_ok(client):
 
 _INIT_PAYLOAD = {
     "session": {
-        "acquisition_path": "/tmp/test_rce",
+        "acquisition_path": "test_rce",
         "acquisition_name": "test_sess",
     },
     "settings": {},
@@ -302,6 +302,11 @@ def _reply(success=True, error=None, error_code=None):
     return {"success": success, "error": error, "error_code": error_code}
 
 
+def _body(reply):
+    """Reply body of the agent for a manager reply: error_code only on failure."""
+    return {**reply, "error_code": None if reply["success"] else reply["error_code"]}
+
+
 class _FakeManager:
     def __init__(self, reply=None, running_uuid=None):
         self.reply = reply or _reply()
@@ -333,6 +338,7 @@ def _client(manager: _FakeManager, disk_ok: bool = True) -> TestClient:
         acquisition_process_mgr=manager,
         has_sufficient_disk_space=lambda acquisition_request: disk_ok,
         create_acquisition_paths=lambda **_: None,
+        acquisition_dir=lambda acquisition_path: None,
     )
     app = create_api()
     app.state.agent_interface = AgentAPIInterface(agent)  # type: ignore[arg-type]
@@ -351,14 +357,16 @@ def _client(manager: _FakeManager, disk_ok: bool = True) -> TestClient:
 def test_init_status_codes(reply, status):
     r = _client(_FakeManager(reply)).post(f"{API}/init", json=_FAIL_INIT_PAYLOAD)
     assert r.status_code == status
-    assert r.json() == {"success": reply["success"], "error": reply["error"]}
+    assert r.json() == _body(reply)
 
 
 def test_init_insufficient_disk_is_507():
     client = _client(_FakeManager(), disk_ok=False)
     r = client.post(f"{API}/init", json=_FAIL_INIT_PAYLOAD)
     assert r.status_code == 507
-    assert r.json() == {"success": False, "error": "Insufficient disk space"}
+    assert r.json() == _body(
+        _reply(False, "Insufficient disk space", INSUFFICIENT_STORAGE)
+    )
 
 
 def test_init_invalid_config_is_422_with_failure_body():
@@ -367,6 +375,7 @@ def test_init_invalid_config_is_422_with_failure_body():
     assert r.status_code == 422
     body = r.json()
     assert body["success"] is False
+    assert body["error_code"] == INVALID_REQUEST
     assert "max_recording_duration_sec" in body["error"]
     assert body["detail"]
 
@@ -387,7 +396,7 @@ def test_preview_record_status_codes(route, reply, status):
     # The status follows the error_code alone, whatever the error text says
     r = _client(_FakeManager(reply)).post(f"{API}/{route}")
     assert r.status_code == status
-    assert r.json() == {"success": reply["success"], "error": reply["error"]}
+    assert r.json() == _body(reply)
 
 
 def test_stop_ok():
@@ -395,7 +404,7 @@ def test_stop_ok():
     manager = _FakeManager(running_uuid=uuid)
     r = _client(manager).post(f"{API}/stop", params={"acquisition_uuid": str(uuid)})
     assert r.status_code == 200
-    assert r.json() == {"success": True, "error": None}
+    assert r.json() == {"success": True, "error": None, "error_code": None}
     assert [str(u) for u in manager.stop_calls] == [str(uuid)]
 
 
@@ -461,7 +470,7 @@ def test_route_returns_status_and_body_of_request_error():
     app.state.agent_interface = _RaisingInterface(err)
     r = TestClient(app).post(f"{API}/init", json=_FAIL_INIT_PAYLOAD)
     assert r.status_code == 507
-    assert r.json() == {"success": False, "error": "disk"}
+    assert r.json() == {"success": False, "error": "disk", "error_code": None}
 
 
 def test_route_maps_runtime_error_to_409_body():
@@ -469,7 +478,7 @@ def test_route_maps_runtime_error_to_409_body():
     app.state.agent_interface = _RaisingInterface(RuntimeError("busy"))
     r = TestClient(app).post(f"{API}/stop", params={"acquisition_uuid": str(uuid4())})
     assert r.status_code == 409
-    assert r.json() == {"success": False, "error": "busy"}
+    assert r.json() == {"success": False, "error": "busy", "error_code": WRONG_STATE}
 
 
 def test_failure_status_code_by_error_code():
@@ -488,3 +497,49 @@ def test_post_acquisition_init_unknown_key_is_422(client):
     assert r.status_code == 422
     assert r.json()["success"] is False
     assert "max_duration" in r.json()["error"]
+
+
+@pytest.mark.parametrize(
+    "session",
+    [
+        {"acquisition_path": "/etc", "acquisition_name": "x"},
+        {"acquisition_path": "a/../../b", "acquisition_name": "x"},
+        {"acquisition_path": "~/x", "acquisition_name": "x"},
+        {"acquisition_path": "a", "acquisition_name": "../x"},
+        {"acquisition_path": "a", "acquisition_name": ""},
+    ],
+)
+def test_post_acquisition_init_path_outside_data_dir_is_422(client, session):
+    payload = {**_INIT_PAYLOAD, "session": session}
+    r = client.post(f"{API_PREFIX}/agent/acquisition/init", json=payload)
+    assert r.status_code == 422
+    body = r.json()
+    assert body["success"] is False
+    assert body["error_code"] == INVALID_REQUEST
+    assert "acquisition_" in body["error"]
+
+
+def test_init_symlink_out_of_data_dir_is_422(tmp_path):
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    (data_dir / "escape").symlink_to(tmp_path)
+    real = Agent.__new__(Agent)
+    real.config = AgentConfig(instance_name="cam-a", data_dir=data_dir)
+    manager = _FakeManager()
+    agent = SimpleNamespace(
+        acquisition_process_mgr=manager,
+        has_sufficient_disk_space=lambda acquisition_request: True,
+        create_acquisition_paths=lambda **_: None,
+        acquisition_dir=real.acquisition_dir,
+    )
+    app = create_api()
+    app.state.agent_interface = AgentAPIInterface(agent)  # type: ignore[arg-type]
+    payload = {
+        **_FAIL_INIT_PAYLOAD,
+        "session": {"acquisition_path": "escape/x", "acquisition_name": "s"},
+    }
+    r = TestClient(app).post(f"{API}/init", json=payload)
+    assert r.status_code == 422
+    assert r.json()["error_code"] == INVALID_REQUEST
+    assert "outside the agent data_dir" in r.json()["error"]
+    assert real.acquisition_dir("sub/dir") == (data_dir / "sub" / "dir").resolve()

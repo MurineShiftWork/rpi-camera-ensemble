@@ -8,6 +8,10 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
+from rpi_camera_ensemble.acquisition.process.models import (
+    INVALID_REQUEST,
+    WRONG_STATE,
+)
 from rpi_camera_ensemble.agent.agent_api_interface import (
     AcquisitionRequestError,
     AgentAPIInterface,
@@ -34,6 +38,7 @@ class _FailureBody(BaseModel):
 
     success: bool = False
     error: str | None = None
+    error_code: str | None = None
 
 
 # Status codes a failed command can return, for the OpenAPI schema.
@@ -75,6 +80,7 @@ class _AcquisitionRoute(APIRoute):
                     {
                         "success": False,
                         "error": _validation_error_text(exc),
+                        "error_code": INVALID_REQUEST,
                         "detail": exc.errors(),
                     },
                 )
@@ -89,7 +95,9 @@ def _run_command(command: Callable[[], Any]) -> Any:
     except AcquisitionRequestError as e:
         return _failure(e.status_code, e.response.model_dump(mode="json"))
     except RuntimeError as e:
-        return _failure(409, {"success": False, "error": str(e)})
+        return _failure(
+            409, {"success": False, "error": str(e), "error_code": WRONG_STATE}
+        )
 
 
 agent_acquisition_router = APIRouter(

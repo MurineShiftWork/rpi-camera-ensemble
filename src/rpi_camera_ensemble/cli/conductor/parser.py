@@ -24,7 +24,7 @@ def _add_run_parser(subparsers: argparse._SubParsersAction) -> None:
         "--acquisition-path",
         type=str,
         required=True,
-        help="Base output directory for this acquisition",
+        help="Output directory of this acquisition, relative to each agent data_dir",
     )
     p.add_argument(
         "--acquisition-name",

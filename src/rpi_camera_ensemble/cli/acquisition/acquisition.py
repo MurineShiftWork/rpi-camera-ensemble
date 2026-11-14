@@ -67,14 +67,15 @@ def _run(args) -> None:
 
     camera_config = CameraConfig.from_yaml(path=args.camera_config)
 
+    # The output directory is the data root; the session path is relative to it
     session = AcquisitionSession(
-        acquisition_path=Path(args.output_dir),
+        acquisition_path=Path(),
         acquisition_name=args.name,
     )
     settings = AcquisitionSettings()
     paths = AcquisitionPaths(
         data_root=Path(args.output_dir),
-        acquisition_path=str(Path(args.output_dir)),
+        acquisition_path=".",
         basename=args.name,
         instance_name=args.instance_name,
     )

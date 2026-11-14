@@ -355,7 +355,7 @@ def test_request_wire_dict_keeps_null_ttl_pins(tmp_path):
             "cam01": AgentAcquisitionConfig(api_url="http://x", camera_config=camera)
         }
     )
-    ensemble.initialize_session(tmp_path, "acq")
+    ensemble.initialize_session("sub", "acq")
     wire = ensemble.get_agent_request("cam01").to_dict()
     assert wire["camera_config"]["ttl"]["out_pin"] is None
     assert wire["camera_config"]["ttl"]["in_pin"] is None

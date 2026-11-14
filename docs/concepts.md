@@ -51,6 +51,10 @@ A typical recording session follows four steps:
    start timestamp, serializes per-agent YAML configs to `data_dir`, then POSTs the
    per-agent `AgentAcquisitionRequest` payload to every agent concurrently. Agents
    configure their camera and output paths at this point but do not yet record.
+   `acquisition_path` is relative to each agent's `data_dir` and uses `/` (no
+   absolute path, no Windows drive or backslash, no `..`) and `acquisition_name` has no path separator; an agent refuses anything
+   that would resolve outside `data_dir` with 422 and `error_code`
+   `invalid_request`.
    A session that is still init-only (no recording started, no stop attempted) with
    the same path and name is kept, so a retry after a partial init keeps one UUID;
    an agent that already holds that UUID answers the repeated init with success and

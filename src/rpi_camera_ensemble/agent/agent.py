@@ -22,7 +22,7 @@ from rpi_camera_ensemble.config.api_models import (
     AgentInfoResponse,
     AgentStatusResponse,
 )
-from rpi_camera_ensemble.utils import get_data_dir_disk_usage
+from rpi_camera_ensemble.utils import get_data_dir_disk_usage, resolve_path
 from rpi_camera_ensemble.utils.log import setup_logging_to_files
 
 mp.set_start_method("spawn", force=True)
@@ -117,13 +117,29 @@ class Agent:
 
         return log_dict
 
+    def acquisition_dir(self, acquisition_path: str | Path) -> Path:
+        """Resolved directory of an acquisition, checked to be inside ``data_dir``.
+
+        Raises ``ValueError`` for a path that leaves ``data_dir``, also through a
+        symlink.
+        """
+        data_dir = resolve_path(self.config.data_dir)
+        target = (data_dir / acquisition_path).resolve(strict=False)
+        if not target.is_relative_to(data_dir):
+            raise ValueError(
+                f"acquisition_path {str(acquisition_path)!r} resolves to {target}, "
+                f"outside the agent data_dir {data_dir}"
+            )
+        return target
+
     def create_acquisition_paths(
         self,
         acquisition_path: str | Path,
         basename: str,
         acquisition_start_time: datetime | str | None = None,
     ) -> AcquisitionPaths:
-        """Create acquisition paths."""
+        """Create acquisition paths; ``ValueError`` if outside ``data_dir``."""
+        self.acquisition_dir(acquisition_path)
         paths = AcquisitionPaths(
             data_root=self.config.data_dir,
             acquisition_path=acquisition_path,

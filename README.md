@@ -102,7 +102,7 @@ conductor_cfg = ConductorConfig(log_dir="/data/logs/conductor")
 with Conductor(config=conductor_cfg, ensemble_config=ensemble_cfg) as conductor:
     conductor.setup_agents()
     conductor.initialize_acquisition(
-        acquisition_path="/data/recordings/experiment_001",
+        acquisition_path="recordings/experiment_001",  # under each agent's data_dir
         acquisition_name="experiment_001",
     )
     conductor.start_preview()

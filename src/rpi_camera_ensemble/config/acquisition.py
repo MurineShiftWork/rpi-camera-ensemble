@@ -1,7 +1,7 @@
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Self, cast
 from uuid import UUID, uuid4
 
@@ -68,6 +68,41 @@ class AcquisitionPaths:
     def ensure_dirs(self) -> None:
         self.base_dir.mkdir(parents=True, exist_ok=True)
         logging.info(f"Acquisition dir created: {self.base_dir.as_posix()}")
+
+
+def check_acquisition_location(
+    acquisition_path: str | Path, acquisition_name: str
+) -> None:
+    """Raise ``ValueError`` unless the pair names a place inside a data directory.
+
+    ``acquisition_path`` is joined onto the agent's ``data_dir`` (and the
+    conductor's), so it must be relative and free of ``..``; ``acquisition_name``
+    starts every file name, so it must not contain a path separator. The path is
+    read both as POSIX and as Windows, so a drive (``C:``), a ``\\`` root or a
+    backslash is refused on any OS: the conductor may run on Windows and the
+    agent on Linux, or the other way round. The agent also checks the resolved
+    directory, which catches symlinks.
+    """
+    text = str(acquisition_path)
+    posix = PurePosixPath(text)
+    windows = PureWindowsPath(text)
+    if posix.is_absolute() or text.startswith("~") or windows.drive or windows.root:
+        raise ValueError(
+            f"acquisition_path {text!r} must be relative to the data directory"
+        )
+    if ".." in posix.parts or ".." in windows.parts:
+        raise ValueError(f"acquisition_path {text!r} must not contain '..'")
+    if "\\" in text:
+        raise ValueError(f"acquisition_path {text!r} must use '/' as separator")
+    if (
+        not acquisition_name
+        or acquisition_name in {".", ".."}
+        or any(c in acquisition_name for c in "/\\\0")
+    ):
+        raise ValueError(
+            f"acquisition_name {acquisition_name!r} must be a file name part, "
+            "without path separators"
+        )
 
 
 # Acquisition
@@ -149,8 +184,10 @@ class EnsembleAcquisitionConfig(ConfigMixin, StrictModel):
         """Attach a new ``AcquisitionSession`` (UUID + start time) to this config.
 
         Must be called before ``Conductor.initialize_acquisition()`` if the session
-        was not already set.
+        was not already set. Raises ``ValueError`` for a path or name that would
+        leave the data directory (see ``check_acquisition_location``).
         """
+        check_acquisition_location(acquisition_path, acquisition_name)
         self.session = AcquisitionSession(
             acquisition_path=Path(acquisition_path),
             acquisition_name=acquisition_name,
@@ -215,6 +252,13 @@ class AgentAcquisitionRequest(ConfigMixin, StrictModel):
     session: AcquisitionSession
     settings: AcquisitionSettings
     camera_config: CameraConfig
+
+    @model_validator(mode="after")
+    def _location_inside_data_dir(self) -> Self:
+        check_acquisition_location(
+            self.session.acquisition_path, self.session.acquisition_name
+        )
+        return self
 
 
 class AcquisitionDebugInfo(ConfigMixin, BaseModel):

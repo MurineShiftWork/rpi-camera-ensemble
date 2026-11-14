@@ -3,10 +3,32 @@ import logging
 import time
 from abc import ABC, abstractmethod
 from collections import deque
+from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from rpi_camera_ensemble.config.camera.camera import TTLLibrary
-from rpi_camera_ensemble.utils.ttl.mixin import TTLDataMixin
+from rpi_camera_ensemble.utils.atomic import atomic_savez
+from rpi_camera_ensemble.utils.ttl.mixin import (
+    SaveFormat,
+    TTLDataMixin,
+    _resolve_filepath,
+)
+
+
+def clock_anchor() -> tuple[int, int, int]:
+    """Read (realtime, monotonic, boottime) in ns back to back.
+
+    Pairs taken at start and stop let a reader map the monotonic/kernel clocks onto
+    wall time and detect an NTP step or slew in between. Boottime is -1 where the
+    platform lacks ``CLOCK_BOOTTIME``.
+    """
+    realtime = time.time_ns()
+    monotonic = time.monotonic_ns()
+    clock_boottime = getattr(time, "CLOCK_BOOTTIME", None)
+    boottime = time.clock_gettime_ns(clock_boottime) if clock_boottime else -1
+    return realtime, monotonic, boottime
 
 
 class TTLReceiverBase(ABC):
@@ -24,6 +46,11 @@ class TTLReceiverBase(ABC):
         self.kwargs: dict[str, Any] = kwargs
 
         self.events: deque[tuple[float, int]] = deque()
+        # Per-edge (kernel timestamp, monotonic_ns), appended before ``events``.
+        self._edge_clocks: deque[tuple[int, int]] = deque()
+        self.anchor_start: tuple[int, int, int] | None = None
+        self.anchor_stop: tuple[int, int, int] | None = None
+        self.kernel_ts_unit: str = "ns"
         self._recording: bool = False
         self._setup()
         logging.debug("TTLReceiverBase instantiated")
@@ -60,8 +87,54 @@ class TTLReceiverBase(ABC):
         """Check if currently recording"""
         return self._recording
 
+    def _record_edge(self, level: int, kernel_ts: int) -> None:
+        mono = time.monotonic_ns()
+        self._edge_clocks.append((int(kernel_ts), mono))
+        self.events.append((time.time(), level))
 
-class PigpioTTLReceiver(TTLDataMixin, TTLReceiverBase):
+    def save_events(
+        self,
+        filepath: str | Path,
+        fmt: SaveFormat | str = SaveFormat.NPZ,
+    ) -> None:
+        """Save edges; npz also carries kernel/monotonic clocks and anchors.
+
+        ``timestamp``/``data`` keep their meaning (realtime s, level). Added arrays:
+        ``kernel_ts`` (lgpio edge time in ns, or pigpio tick in us, see
+        ``kernel_ts_unit``), ``monotonic_ts`` (ns at callback time) and
+        ``anchor_start``/``anchor_stop`` (realtime_ns, monotonic_ns, boottime_ns).
+
+        Clock domain of ``kernel_ts``: lgpio takes it from the GPIO character
+        device, whose line events default to ``CLOCK_MONOTONIC`` in the gpio-cdev
+        v2 ABI, so it is expected to share the domain of ``monotonic_ts`` (to be
+        confirmed on hardware). pigpio ticks are a 32-bit microsecond counter
+        that wraps about every 72 min; they are stored as received, not unwrapped.
+        """
+        fmt_ = SaveFormat(f".{str(fmt).lower().lstrip('.')}")
+        if fmt_ != SaveFormat.NPZ:
+            TTLDataMixin.save_events(self, filepath, fmt_)  # type: ignore[arg-type]
+            return
+        path = _resolve_filepath(Path(filepath), fmt_)
+        if path.exists():
+            raise FileExistsError(f"File already exists: {path}")
+        events = list(self.events)
+        clocks = list(self._edge_clocks)
+        n = min(len(events), len(clocks))
+        no_anchor = (-1, -1, -1)
+        atomic_savez(
+            path,
+            timestamp=np.array([e[0] for e in events[:n]], dtype=float),
+            data=np.array([e[1] for e in events[:n]], dtype=np.uint8),
+            kernel_ts=np.array([c[0] for c in clocks[:n]], dtype=np.int64),
+            monotonic_ts=np.array([c[1] for c in clocks[:n]], dtype=np.int64),
+            kernel_ts_unit=np.array(self.kernel_ts_unit),
+            anchor_start=np.array(self.anchor_start or no_anchor, dtype=np.int64),
+            anchor_stop=np.array(self.anchor_stop or no_anchor, dtype=np.int64),
+        )
+        logging.info(f"Saved {n} events to {path}")
+
+
+class PigpioTTLReceiver(TTLReceiverBase, TTLDataMixin):
     """pigpio implementation with callback-based edge detection"""
 
     def _setup(self) -> None:
@@ -82,15 +155,17 @@ class PigpioTTLReceiver(TTLDataMixin, TTLReceiverBase):
             self.pi.set_pull_up_down(self.pin, pigpio.PUD_OFF)
 
         self.callback: Any = None
+        # pigpio tick: 32-bit us counter, wraps about every 72 min, not unwrapped
+        self.kernel_ts_unit = "us"
         logging.debug("PigpioTTLReceiver set up")
 
     def _edge_callback(self, gpio: int, level: int, tick: int) -> None:
         if level != 2:
-            timestamp = time.time()
-            self.events.append((timestamp, level))
+            self._record_edge(level, tick)
 
     def start_recording(self) -> None:
         if not self._recording:
+            self.anchor_start = clock_anchor()
             self.callback = self.pi.callback(
                 self.pin, self.pigpio.EITHER_EDGE, self._edge_callback
             )
@@ -103,6 +178,7 @@ class PigpioTTLReceiver(TTLDataMixin, TTLReceiverBase):
                 self.callback.cancel()
                 self.callback = None
             self._recording = False
+            self.anchor_stop = clock_anchor()
             logging.info("Stopping TTL edge detection")
 
     def close(self) -> None:
@@ -117,7 +193,7 @@ class PigpioTTLReceiver(TTLDataMixin, TTLReceiverBase):
                 pi.stop()
 
 
-class LgpioTTLReceiver(TTLDataMixin, TTLReceiverBase):
+class LgpioTTLReceiver(TTLReceiverBase, TTLDataMixin):
     """lgpio implementation: chardev-based, works on RPi 4 and RPi 5."""
 
     def _setup(self) -> None:
@@ -130,11 +206,13 @@ class LgpioTTLReceiver(TTLDataMixin, TTLReceiverBase):
         self._cb_id: int | None = None
 
     def _edge_callback(self, chip: int, gpio: int, level: int, timestamp: int) -> None:
-        ts = time.time()
-        self.events.append((ts, level))
+        # timestamp: ns from the gpio chardev line event, CLOCK_MONOTONIC by
+        # default in gpio-cdev v2 (expected monotonic; to be confirmed on hardware)
+        self._record_edge(level, timestamp)
 
     def start_recording(self) -> None:
         if not self._recording:
+            self.anchor_start = clock_anchor()
             self._cb_id = self._lgpio.callback(
                 self._h, self.pin, self._lgpio.BOTH_EDGES, self._edge_callback
             )
@@ -147,6 +225,7 @@ class LgpioTTLReceiver(TTLDataMixin, TTLReceiverBase):
                     self._lgpio.callback_cancel(self._cb_id)
                 self._cb_id = None
             self._recording = False
+            self.anchor_stop = clock_anchor()
 
     def close(self) -> None:
         self.stop_recording()

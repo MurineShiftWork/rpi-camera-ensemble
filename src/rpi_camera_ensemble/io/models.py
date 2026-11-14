@@ -44,8 +44,19 @@ class TTLData(BaseModel):
     """Arrays from a TTL npz file.
 
     ttl_out:        sensor_ts (int64 ns), monotonic_ts (int64 ns)
-    ttl_in:         timestamp (float64 s), data (int/level)
+    ttl_in:         timestamp (float64 s), data (int/level); newer files add
+                    kernel_ts (int64, ns lgpio / us pigpio tick; see kernel_ts_unit),
+                    monotonic_ts (int64 ns) and anchor_start/anchor_stop
+                    (int64 [realtime_ns, monotonic_ns, boottime_ns], -1 if absent)
     debug_ttl_tx:   timestamp (float64 s), data (object, event labels)
+
+    Clock domain of ttl_in kernel_ts:
+      lgpio:  edge time from the gpio character device. gpio-cdev v2 stamps line
+              events with CLOCK_MONOTONIC by default, so kernel_ts is expected to
+              be in the monotonic_ts domain (to be confirmed on hardware).
+      pigpio: pigpiod tick, a 32-bit microsecond counter that wraps about every
+              72 min. Stored as received, not unwrapped: a reader must unwrap it
+              (or use monotonic_ts) for recordings that cross a wrap.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
@@ -54,6 +65,10 @@ class TTLData(BaseModel):
     monotonic_ts: np.ndarray | None = None
     timestamp: np.ndarray | None = None
     data: np.ndarray | None = None
+    kernel_ts: np.ndarray | None = None
+    kernel_ts_unit: np.ndarray | None = None
+    anchor_start: np.ndarray | None = None
+    anchor_stop: np.ndarray | None = None
 
     @classmethod
     def from_npz(cls, path: Path) -> TTLData:
@@ -69,7 +84,15 @@ class TTLData(BaseModel):
     def __repr__(self) -> str:
         keys = [
             k
-            for k in ("sensor_ts", "monotonic_ts", "timestamp", "data")
+            for k in (
+                "sensor_ts",
+                "monotonic_ts",
+                "timestamp",
+                "data",
+                "kernel_ts",
+                "anchor_start",
+                "anchor_stop",
+            )
             if getattr(self, k) is not None
         ]
         return f"TTLData(n={len(self)}, keys={keys})"

@@ -49,7 +49,7 @@ class ConfigMixin:
         if not isinstance(self, BaseModel):
             raise TypeError("ConfigMixin must be used with BaseModel")
 
-        data = cast("BaseModel", self).model_dump(mode="python", exclude_none=True)
+        data = cast("BaseModel", self).model_dump(mode="json")
         return ConfigMixin._serialize_types(data)
 
     @staticmethod

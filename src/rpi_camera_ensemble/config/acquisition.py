@@ -159,8 +159,7 @@ class EnsembleAcquisitionConfig(ConfigMixin, BaseModel):
             raise TypeError("ConfigMixin must be used with BaseModel")
 
         data = cast("BaseModel", self).model_dump(
-            mode="python",
-            exclude_none=True,
+            mode="json",
             exclude={"session"},  # Exclude session in normal serialization
         )
         return ConfigMixin._serialize_types(data)
@@ -175,7 +174,7 @@ class EnsembleAcquisitionConfig(ConfigMixin, BaseModel):
         path.parent.mkdir(parents=True, exist_ok=True)
 
         # Include session explicitly
-        data = cast("BaseModel", self).model_dump(mode="python", exclude_none=True)
+        data = cast("BaseModel", self).model_dump(mode="json")
 
         with path.open("w") as f:
             yaml.dump(

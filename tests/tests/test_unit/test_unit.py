@@ -337,3 +337,37 @@ def test_load_session_missing_dir_raises():
 
     with pytest.raises(NotADirectoryError):
         load_session("/nonexistent/path")
+
+
+def test_request_wire_dict_keeps_null_ttl_pins(tmp_path):
+    from rpi_camera_ensemble.config.acquisition import (
+        AgentAcquisitionConfig,
+        AgentAcquisitionRequest,
+        EnsembleAcquisitionConfig,
+    )
+    from rpi_camera_ensemble.config.camera.camera import CameraConfig
+
+    camera = CameraConfig()
+    camera.ttl.out_pin = None
+    camera.ttl.in_pin = None
+    ensemble = EnsembleAcquisitionConfig(
+        agents={
+            "cam01": AgentAcquisitionConfig(api_url="http://x", camera_config=camera)
+        }
+    )
+    ensemble.initialize_session(tmp_path, "acq")
+    wire = ensemble.get_agent_request("cam01").to_dict()
+    assert wire["camera_config"]["ttl"]["out_pin"] is None
+    assert wire["camera_config"]["ttl"]["in_pin"] is None
+    revalidated = AgentAcquisitionRequest.model_validate(wire)
+    assert revalidated.camera_config.ttl.out_pin is None
+    assert revalidated.camera_config.ttl.in_pin is None
+
+    path = tmp_path / "ensemble.yaml"
+    ensemble.to_yaml(path)
+    assert (
+        EnsembleAcquisitionConfig.from_yaml(path)
+        .agents["cam01"]
+        .camera_config.ttl.out_pin
+        is None
+    )

@@ -499,6 +499,166 @@
         enabled: yes
         state: started
 
+    # Verify the agent the play just deployed. The pending restart runs first, then the
+    # host fails when the API does not come up, the agent runs another version than the
+    # one installed, or no camera is detected. NTP sync and throttling only warn.
+    - name: Restart the agent now if anything changed
+      meta: flush_handlers
+
+    - name: Wait for the agent API
+      uri:
+        url: "http://127.0.0.1:{{ agent_api_port }}/api/v1/agent/status"
+        return_content: true
+        timeout: 5
+      register: verify_status
+      until: verify_status.status | default(-1) == 200
+      retries: "{{ (verify_api_timeout_s | int / 2) | round(0, 'ceil') | int }}"
+      delay: 2
+      failed_when: false
+      changed_when: false
+      become: false
+      when: verify_agent | bool
+
+    - name: Collect the agent's journal when its API is down
+      command: journalctl -u {{ service_name }} -n 30 --no-pager
+      register: verify_journal
+      changed_when: false
+      failed_when: false
+      when:
+        - verify_agent | bool
+        - verify_status.status | default(-1) != 200
+
+    - name: Fail when the agent API is not up
+      fail:
+        msg: >-
+          The agent on {{ inventory_hostname }} did not answer
+          /api/v1/agent/status on port {{ agent_api_port }} within
+          {{ verify_api_timeout_s }} s ({{ verify_status.msg | default('no reply') }}).
+          Last journal lines: {{ verify_journal.stdout_lines | default([]) }}
+      when:
+        - verify_agent | bool
+        - verify_status.status | default(-1) != 200
+
+    # /agent/info reports the running version and the detected cameras; agents
+    # without it answer 404 and are checked through the venv and rpicam-hello instead.
+    - name: Query the agent info
+      uri:
+        url: "http://127.0.0.1:{{ agent_api_port }}/api/v1/agent/info"
+        return_content: true
+        timeout: 5
+        status_code: [200, 404]
+      register: verify_info
+      changed_when: false
+      become: false
+      when: verify_agent | bool
+
+    - name: Read the running version and cameras from the agent info
+      set_fact:
+        verify_has_info: "{{ verify_info.status == 200 }}"
+        verify_running_version: >-
+          {{ verify_info.json.rce_version if verify_info.status == 200
+             else rce_installed_version.stdout }}
+        verify_info_cameras: >-
+          {{ (verify_info.json.capabilities.camera_models | default([]))
+             if verify_info.status == 200 else [] }}
+      when: verify_agent | bool
+
+    - name: Fail when the agent runs another version
+      fail:
+        msg: >-
+          The agent on {{ inventory_hostname }} runs rpi-camera-ensemble
+          {{ verify_running_version }}, the play installed
+          {{ rce_installed_version.stdout }}.
+      when:
+        - verify_agent | bool
+        - verify_running_version != rce_installed_version.stdout
+
+    - name: List the cameras with rpicam-hello
+      command: rpicam-hello --list-cameras
+      register: verify_rpicam
+      changed_when: false
+      failed_when: false
+      when:
+        - verify_agent | bool
+        - verify_camera | bool
+        - verify_info_cameras | length == 0
+
+    - name: Fail when no camera is detected
+      fail:
+        msg: >-
+          No camera detected on {{ inventory_hostname }}
+          ({{ 'agent info lists none, ' if verify_has_info else '' }}rpicam-hello:
+          {{ (verify_rpicam.stdout ~ ' ' ~ verify_rpicam.stderr) | trim }}). Check the
+          ribbon cable and camera_auto_detect / the camera dtoverlay, or pass
+          -e verify_camera=false.
+      when:
+        - verify_agent | bool
+        - verify_camera | bool
+        - verify_info_cameras | length == 0
+        - verify_rpicam.stdout is not search('(?m)^\s*\d+\s*:')
+
+    - name: Read the NTP sync state
+      command: timedatectl show -p NTPSynchronized --value
+      register: verify_ntp
+      changed_when: false
+      failed_when: false
+      when: verify_agent | bool
+
+    - name: Read the throttling state
+      command: vcgencmd get_throttled
+      register: verify_throttled
+      changed_when: false
+      failed_when: false
+      when: verify_agent | bool
+
+    - name: Warn when the clock is not NTP synchronised
+      debug:
+        msg: >-
+          WARNING: the clock of {{ inventory_hostname }} is not NTP synchronised
+          (NTPSynchronized={{ verify_ntp.stdout | default('') or 'unknown' }}); frame
+          timestamps of different Pis are not comparable in wall time.
+      when:
+        - verify_agent | bool
+        - verify_ntp.stdout | default('') != 'yes'
+
+    # get_throttled bits: 0-3 are the current state, 16-19 what happened since boot.
+    - name: Warn when the Pi is or was throttled
+      vars:
+        throttled_value: >-
+          {{ (verify_throttled.stdout | default('') | regex_search('0x[0-9a-fA-F]+')
+              or '-1') | int(base=16) }}
+        throttled_flags:
+          0: under-voltage now
+          1: ARM frequency capped now
+          2: throttled now
+          3: soft temperature limit now
+          16: under-voltage since boot
+          17: ARM frequency capping since boot
+          18: throttling since boot
+          19: soft temperature limit since boot
+      debug:
+        msg: >-
+          WARNING: {{ inventory_hostname }} reports
+          {{ verify_throttled.stdout | default('') or 'no vcgencmd output' }}{% if throttled_value | int > 0 %}:
+          {% for bit, text in throttled_flags.items()
+                if (throttled_value | int // (2 ** bit)) % 2 == 1 %}{{ text
+          }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}.
+          Check the power supply and cooling.
+      when:
+        - verify_agent | bool
+        - throttled_value | int != 0
+
+    - name: Show the verified agent
+      debug:
+        msg: >-
+          {{ inventory_hostname }}: rpi-camera-ensemble {{ verify_running_version }}
+          {{ '(from /agent/info)' if verify_has_info else '(installed; agent has no /agent/info)' }},
+          cameras {{ verify_info_cameras | join(', ') if verify_info_cameras
+          else 'listed by rpicam-hello' if verify_camera | bool else 'not checked' }},
+          NTP {{ verify_ntp.stdout | default('unknown') }},
+          {{ verify_throttled.stdout | default('throttled=unknown') }}
+      when: verify_agent | bool
+
   handlers:
     - name: Reload systemd
       systemd:

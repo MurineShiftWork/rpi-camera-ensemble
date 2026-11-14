@@ -75,6 +75,22 @@ elsewhere needs the unit changed to match.
 
 `pigpiod` (pigpio path only) runs with `-l` and listens on localhost only.
 
+## Post-deploy check
+
+After the restart each host checks its agent and fails when:
+
+- `/api/v1/agent/status` does not answer within `verify_api_timeout_s` (default 60 s); the
+  failure shows the last journal lines of the unit;
+- the version the agent runs is not the one the play installed (`/api/v1/agent/info`
+  `rce_version`; an agent without that endpoint is checked through the installed package);
+- no camera is detected: the agent info lists no sensor and `rpicam-hello --list-cameras`
+  finds none. `-e verify_camera=false` skips this, e.g. for a Pi without its camera.
+
+It warns, without failing, when the clock is not NTP synchronised
+(`timedatectl show -p NTPSynchronized`) or `vcgencmd get_throttled` is not `0x0`
+(under-voltage, frequency capping, throttling or the soft temperature limit, now or since
+boot). `-e verify_agent=false` skips the whole check.
+
 ## What it does
 
 1. Checks Python version and GPIO/camera interface availability

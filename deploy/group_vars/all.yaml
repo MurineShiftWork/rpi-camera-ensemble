@@ -24,3 +24,10 @@ boot_gpu_mem: ""
 app_user: "pi"
 data_dir: "/data"
 agent_log_dir: "/home/{{ app_user }}/rce_log"
+
+# Post-deploy check of each agent: API up within verify_api_timeout_s, running version
+# equal to the installed one, a camera detected (verify_camera). NTP and throttling
+# state are printed as warnings. verify_agent=false skips it all.
+verify_agent: true
+verify_camera: true
+verify_api_timeout_s: 60

@@ -32,6 +32,15 @@ jobs:
       - name: Build
         run: uv build
 
+      - name: Smoke-test the wheel in a clean venv
+        run: |
+          WHEEL="$(realpath dist/*.whl)"
+          uv venv --python 3.11 "$RUNNER_TEMP/smoke"
+          uv pip install --python "$RUNNER_TEMP/smoke/bin/python" "${WHEEL}[agent]"
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/smoke/bin/rce-agent" --help
+          "$RUNNER_TEMP/smoke/bin/python" -c "import rpi_camera_ensemble"
+
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3
         with:

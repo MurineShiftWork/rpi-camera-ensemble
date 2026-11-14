@@ -1,9 +1,12 @@
 name: Versioning
 
-# Bump + tag only. Publishing is decoupled into release.yml (so OIDC stays bound
-# to the release.yml filename, and a hand-pushed tag publishes too).
+# Bump + tag only, and only after CI succeeded on the pushed main commit.
+# Publishing is decoupled into release.yml (so OIDC stays bound to the
+# release.yml filename, and a hand-pushed tag publishes too).
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
 
 permissions:
@@ -13,8 +16,12 @@ jobs:
   version:
     name: Bump and tag
     runs-on: ubuntu-26.04
-    # Skip the bump the bot itself just pushed (avoids a loop).
-    if: "!startsWith(github.event.head_commit.message, 'bump:')"
+    # Only a green CI run on a push to main; skip the bump the bot itself just
+    # pushed (avoids a loop).
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      !startsWith(github.event.workflow_run.head_commit.message, 'bump:')
     steps:
       - uses: actions/create-github-app-token@v3
         id: app-token
@@ -25,8 +32,16 @@ jobs:
 
       - uses: actions/checkout@v6
         with:
+          ref: main
           token: ${{ steps.app-token.outputs.token }}
           fetch-depth: 0
+
+      - name: Require main to still be the tested commit
+        run: |
+          if [ "$(git rev-parse HEAD)" != "${{ github.event.workflow_run.head_sha }}" ]; then
+            echo "main moved past the tested commit; its own CI run will version it."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
 
       - name: Configure git identity
         run: |
@@ -36,6 +51,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
 
       - name: Bump and tag
+        if: env.SKIP != '1'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |

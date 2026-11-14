@@ -123,6 +123,27 @@ agents:
     api_url: http://192.168.1.11:8876
 ```
 
+### msw camera backend
+
+`pip install "rpi-camera-ensemble[msw]"` registers `RceBackend` as the `rce` backend
+of the `msw.camera` entry point group (contract from `msw-plugin-api`). It drives
+one ensemble as one camera group.
+
+- Settings: `config`, the ensemble YAML (required), and `data_dir`, where the
+  conductor saves each acquisition's ensemble and conductor YAML (optional). Any other
+  key is a configuration error.
+- Each unit is one agent, matched by `camera_config.description`; a unit's `hw_id`,
+  if given, must be that agent's host. Agents not named by a unit are never
+  contacted. Without units, every agent is used, named by its description.
+- `preflight` sets up the agents and reads their status: an agent that does not
+  answer is `missing` and is left out of the session.
+- `start` and `stop` run the conductor commands with `raise_on_failure=False` and
+  report each agent's `AgentResult` as that camera's `UnitResult`. A camera that fails
+  one step keeps that failure (with `step` and the agent's `error_code`) while the
+  others record. `stop` sends one stop and returns the same results on later calls.
+- The videos stay on the Pis: `files` is empty and `extra` names the host and the
+  acquisition path and UUID under the agent's data root.
+
 ---
 
 ## TTL synchronization

@@ -1,0 +1,480 @@
+"""Camera backend for the ``msw.camera`` plugin contract (``msw-plugin-api``).
+
+``RceBackend`` drives the agents of one ensemble YAML through a ``Conductor`` and
+reports one ``UnitResult`` per camera. A unit is one agent: its name is the agent's
+``camera_config.description`` and its hardware id is the agent's host.
+
+Agent failures never raise: every command runs with ``raise_on_failure=False`` and
+each ``AgentResult`` becomes the unit's result. Only invalid settings or units raise
+(``CameraConfigError``, from ``configure``).
+
+An agent that does not answer during ``preflight`` is reported ``missing`` and left
+out of the ensemble config the conductor uses, so it is never sent a command or
+written into the session YAML. The videos stay on the Pis, so ``files`` is empty and
+``extra`` names the host and the acquisition path under the agent's data root.
+
+Requires the ``msw`` extra.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
+
+from msw_plugin_api.camera import (
+    UNIT_FAILED,
+    UNIT_MISSING,
+    UNIT_READY,
+    UNIT_RECORDING,
+    UNIT_STOPPED,
+    CameraConfigError,
+    CameraTarget,
+    CameraUnitSpec,
+    UnitResult,
+)
+
+from rpi_camera_ensemble import __version__
+from rpi_camera_ensemble.conductor.agent_client import agent_base_url
+from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
+from rpi_camera_ensemble.config.conductor import ConductorConfig
+
+if TYPE_CHECKING:
+    from rpi_camera_ensemble.conductor.models import AgentResult
+
+log = logging.getLogger(__name__)
+
+SETTINGS_KEYS = frozenset({"config", "data_dir"})
+
+# Error codes for failures without an agent reply code. Agent replies carry
+# `wrong_state`, `uuid_mismatch`, `invalid_request`, `acquisition_failed` or
+# `insufficient_storage`; older agents only give the HTTP status.
+UNREACHABLE = "unreachable"
+CONDUCTOR_ERROR = "conductor_error"
+AGENT_UNHEALTHY = "agent_unhealthy"
+_CODE_BY_STATUS = {
+    409: "wrong_state",
+    422: "invalid_request",
+    503: "acquisition_failed",
+    507: "insufficient_storage",
+}
+
+ConductorFactory = Callable[[ConductorConfig, EnsembleAcquisitionConfig], Any]
+
+
+def _default_conductor_factory(
+    config: ConductorConfig, ensemble_config: EnsembleAcquisitionConfig
+) -> Any:
+    from rpi_camera_ensemble.conductor.conductor import Conductor
+
+    return Conductor(config=config, ensemble_config=ensemble_config)
+
+
+def agent_host(api_url: str) -> str:
+    """Host name of an agent's API URL, lower case."""
+    return (urlsplit(agent_base_url(api_url)).hostname or "").lower()
+
+
+def _error_code(result: AgentResult) -> str:
+    code = (result.body or {}).get("error_code")
+    if code:
+        return str(code)
+    if result.status_code is None:
+        return UNREACHABLE
+    return _CODE_BY_STATUS.get(result.status_code, "agent_error")
+
+
+class _Unit:
+    """One camera unit and the agent that drives it."""
+
+    def __init__(self, name: str, agent: str, host: str) -> None:
+        self.name = name
+        self.agent = agent
+        self.host = host
+        # set by preflight when the agent did not answer
+        self.missing_error: str | None = None
+
+
+class RceBackend:
+    """Raspberry Pi camera ensemble as one ``msw.camera`` camera group.
+
+    Settings:
+        config: Path to the ensemble YAML (required).
+        data_dir: Conductor data dir, where each acquisition's ensemble and
+            conductor YAML are saved under the behaviour acquisition folder.
+            Defaults to ``output_dir`` if the host passed one, else the
+            conductor's default (no copy saved).
+
+    Args:
+        output_dir: Host output directory, the default ``data_dir``.
+        conductor_factory: Builds the conductor from its config and the ensemble
+            config; replaces ``Conductor`` (for tests).
+    """
+
+    acq_type = "video_rce"
+    version = __version__
+
+    def __init__(
+        self,
+        output_dir: str | Path | None = None,
+        *,
+        conductor_factory: ConductorFactory | None = None,
+    ) -> None:
+        self._output_dir = output_dir
+        self._factory = conductor_factory or _default_conductor_factory
+        self._ensemble: EnsembleAcquisitionConfig | None = None
+        self._data_dir: Path | None = None
+        self._units: list[_Unit] = []
+        self._conductor: Any = None
+        self._target: CameraTarget | None = None
+        self._stop_results: list[UnitResult] | None = None
+
+    # configure
+
+    def configure(
+        self, settings: Mapping[str, Any], units: list[CameraUnitSpec]
+    ) -> None:
+        """Load the ensemble YAML and match each unit to one agent."""
+        unknown = sorted(set(settings) - SETTINGS_KEYS)
+        if unknown:
+            raise CameraConfigError(
+                f"unknown rce settings {unknown}; expected {sorted(SETTINGS_KEYS)}"
+            )
+        config = settings.get("config")
+        if not config:
+            raise CameraConfigError("rce setting 'config' (ensemble YAML) is required")
+        try:
+            ensemble = EnsembleAcquisitionConfig.from_yaml(Path(config).expanduser())
+        except Exception as e:
+            raise CameraConfigError(f"cannot load ensemble config {config}: {e}") from e
+
+        data_dir = settings.get("data_dir") or self._output_dir
+        self._data_dir = Path(data_dir).expanduser() if data_dir else None
+
+        by_description: dict[str, list[str]] = {}
+        for agent, agent_config in ensemble.agents.items():
+            description = agent_config.camera_config.description.strip()
+            by_description.setdefault(description, []).append(agent)
+
+        if units:
+            matched = [
+                self._match_unit(unit, ensemble, by_description) for unit in units
+            ]
+        else:
+            matched = []
+            for agent, agent_config in ensemble.agents.items():
+                description = agent_config.camera_config.description.strip()
+                if not description:
+                    raise CameraConfigError(
+                        f"rce agent {agent!r} has no camera_config.description; "
+                        "name the units or give every agent a description"
+                    )
+                matched.append(
+                    _Unit(description, agent, agent_host(agent_config.api_url))
+                )
+
+        names = [unit.name for unit in matched]
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        if duplicates:
+            raise CameraConfigError(f"rce camera names are not unique: {duplicates}")
+
+        # Agents no unit names are dropped, so they are never contacted
+        selected = {unit.agent for unit in matched}
+        self._ensemble = ensemble.model_copy(
+            update={
+                "agents": {
+                    name: agent
+                    for name, agent in ensemble.agents.items()
+                    if name in selected
+                }
+            }
+        )
+        self._units = matched
+
+    @staticmethod
+    def _match_unit(
+        unit: CameraUnitSpec,
+        ensemble: EnsembleAcquisitionConfig,
+        by_description: dict[str, list[str]],
+    ) -> _Unit:
+        if unit.settings:
+            raise CameraConfigError(
+                f"rce camera {unit.name!r} takes no per-camera settings, "
+                f"got {sorted(unit.settings)}"
+            )
+        agents = by_description.get(unit.name.strip(), [])
+        if len(agents) != 1:
+            found = "no agent" if not agents else f"agents {agents}"
+            raise CameraConfigError(
+                f"rce camera {unit.name!r} must match exactly one agent's "
+                f"camera_config.description, found {found}"
+            )
+        agent = agents[0]
+        host = agent_host(ensemble.agents[agent].api_url)
+        if unit.hw_id and unit.hw_id.strip().lower() != host:
+            raise CameraConfigError(
+                f"rce camera {unit.name!r}: hw_id {unit.hw_id!r} does not match "
+                f"agent {agent!r} host {host!r}"
+            )
+        return _Unit(unit.name, agent, host)
+
+    # results
+
+    def _extra(self, unit: _Unit, **more: Any) -> dict[str, Any]:
+        extra: dict[str, Any] = {"host": unit.host, "agent": unit.agent}
+        if self._target is not None:
+            extra["acquisition_path"] = self._target.host_relpath
+            extra["acquisition_name"] = self._target.host_name
+        extra.update(more)
+        return extra
+
+    def _result(
+        self, unit: _Unit, state: str, error: str = "", error_code: str = "", **more
+    ) -> UnitResult:
+        return UnitResult(
+            name=unit.name,
+            ok=state not in (UNIT_FAILED, UNIT_MISSING),
+            state=state,
+            error=error,
+            error_code=error_code,
+            extra=self._extra(unit, **more),
+        )
+
+    def _missing(self, unit: _Unit) -> UnitResult:
+        return self._result(
+            unit, UNIT_MISSING, unit.missing_error or "agent not reachable", UNREACHABLE
+        )
+
+    def _all_failed(self, error: Exception, step: str) -> list[UnitResult]:
+        log.error("rce %s failed: %s", step, error, exc_info=True)
+        return [
+            self._missing(unit)
+            if unit.missing_error
+            else self._result(
+                unit,
+                UNIT_FAILED,
+                f"{type(error).__name__}: {error}",
+                CONDUCTOR_ERROR,
+                step=step,
+            )
+            for unit in self._units
+        ]
+
+    # conductor
+
+    def _require_configured(self) -> EnsembleAcquisitionConfig:
+        if self._ensemble is None:
+            raise RuntimeError("RceBackend.configure() was not called")
+        return self._ensemble
+
+    def _connect(self) -> Any:
+        """Create and start a conductor and set up every reachable agent.
+
+        An agent that does not answer is marked missing and removed from the
+        conductor's ensemble config, then setup goes on with the others.
+        """
+        ensemble = self._require_configured().model_copy(deep=True)
+        for unit in self._units:
+            unit.missing_error = None
+
+        conductor_config = ConductorConfig(data_dir=self._data_dir)
+        root = logging.getLogger()
+        handlers, level = list(root.handlers), root.level
+        try:
+            conductor = self._factory(conductor_config, ensemble)
+        finally:
+            # The conductor adds a console handler to the root logger and sets its
+            # level; the host owns console logging, so undo both.
+            for handler in list(root.handlers):
+                if handler not in handlers and type(handler) is logging.StreamHandler:
+                    root.removeHandler(handler)
+            root.setLevel(level)
+        self._conductor = conductor
+        conductor.start()
+
+        while True:
+            try:
+                conductor.setup_agents()
+                break
+            except (ConnectionError, TimeoutError) as e:
+                pending = [a for a in ensemble.agents if a not in conductor.agents]
+                if not pending:
+                    raise
+                agent = pending[0]
+                log.warning("rce agent %s not reachable: %s", agent, e)
+                for unit in self._units:
+                    if unit.agent == agent:
+                        unit.missing_error = str(e) or "agent not reachable"
+                del ensemble.agents[agent]
+                if not ensemble.agents:
+                    break
+        return conductor
+
+    def _disconnect(self) -> None:
+        conductor, self._conductor = self._conductor, None
+        if conductor is None:
+            return
+        try:
+            conductor.stop()
+        except Exception:
+            log.warning("rce conductor did not stop cleanly", exc_info=True)
+
+    # contract
+
+    def preflight(self) -> list[UnitResult]:
+        """Set up the agents and read each one's status."""
+        self._require_configured()
+        self._disconnect()
+        try:
+            conductor = self._connect()
+            statuses = (
+                {s.agent_name: s for s in conductor.agent_status()}
+                if conductor.agents
+                else {}
+            )
+        except Exception as e:
+            return self._all_failed(e, "preflight")
+
+        results = []
+        for unit in self._units:
+            if unit.missing_error:
+                results.append(self._missing(unit))
+                continue
+            status = statuses.get(unit.agent)
+            if status is None or not status.ok:
+                error = status.error if status is not None else "no status"
+                results.append(
+                    self._result(unit, UNIT_FAILED, error or "no status", UNREACHABLE)
+                )
+                continue
+            threads = (status.status or {}).get("status") or {}
+            dead = sorted(name for name, alive in threads.items() if not alive)
+            if dead:
+                results.append(
+                    self._result(
+                        unit,
+                        UNIT_FAILED,
+                        f"agent threads not running: {dead}",
+                        AGENT_UNHEALTHY,
+                    )
+                )
+            else:
+                results.append(self._result(unit, UNIT_READY))
+        return results
+
+    def start(self, target: CameraTarget) -> list[UnitResult]:
+        """Initialise, preview and record on every reachable agent.
+
+        The conductor fans each command out to all its agents, so an agent that
+        failed an earlier step is still sent the later ones; its result stays the
+        first failure.
+        """
+        self._require_configured()
+        self._target = target
+        self._stop_results = None
+        try:
+            conductor = self._conductor or self._connect()
+            failures: dict[str, tuple[str, AgentResult]] = {}
+            if conductor.agents:
+                steps: list[tuple[str, Callable[[], Any]]] = [
+                    (
+                        "initialize_acquisition",
+                        lambda: conductor.initialize_acquisition(
+                            acquisition_path=target.host_relpath,
+                            acquisition_name=target.host_name,
+                            raise_on_failure=False,
+                        ),
+                    ),
+                    (
+                        "start_preview",
+                        lambda: conductor.start_preview(raise_on_failure=False),
+                    ),
+                    (
+                        "start_recording",
+                        lambda: conductor.start_recording(raise_on_failure=False),
+                    ),
+                ]
+                for step, command in steps:
+                    results = command()
+                    for agent in results.failed:
+                        failures.setdefault(agent, (step, results[agent]))
+                    if len(failures) >= len(conductor.agents):
+                        break
+        except Exception as e:
+            return self._all_failed(e, "start")
+
+        out = []
+        for unit in self._units:
+            if unit.missing_error:
+                out.append(self._missing(unit))
+            elif unit.agent in failures:
+                step, result = failures[unit.agent]
+                out.append(self._failed(unit, step, result))
+            else:
+                out.append(self._result(unit, UNIT_RECORDING, **self._session_extra()))
+        return out
+
+    def stop(self, reason: str) -> list[UnitResult]:
+        """Stop every agent once; later calls return the first call's results."""
+        if self._stop_results is not None:
+            return self._stop_results
+        log.info("rce stop: %s", reason)
+        conductor = self._conductor
+        if conductor is None or not conductor.stop_pending:
+            # nothing was initialised, so there is nothing to stop or save
+            return [
+                self._missing(unit)
+                if unit.missing_error
+                else self._result(unit, UNIT_STOPPED)
+                for unit in self._units
+            ]
+        try:
+            results = conductor.stop_acquisition(raise_on_failure=False)
+        except Exception as e:
+            self._stop_results = self._all_failed(e, "stop_acquisition")
+            return self._stop_results
+
+        out = []
+        session = self._session_extra()
+        for unit in self._units:
+            result = results.get(unit.agent)
+            if unit.missing_error:
+                out.append(self._missing(unit))
+            elif result is None:
+                out.append(
+                    self._result(
+                        unit, UNIT_FAILED, "no stop result", CONDUCTOR_ERROR, **session
+                    )
+                )
+            elif result.success:
+                out.append(self._result(unit, UNIT_STOPPED, **session))
+            else:
+                out.append(self._failed(unit, "stop_acquisition", result))
+        self._stop_results = out
+        return out
+
+    def close(self) -> None:
+        """Stop the conductor (and any acquisition still running). Idempotent."""
+        self._disconnect()
+
+    # helpers
+
+    def _session_extra(self) -> dict[str, Any]:
+        ensemble = getattr(self._conductor, "ensemble_config", None)
+        session = getattr(ensemble, "session", None)
+        if session is None:
+            return {}
+        return {"acquisition_uuid": str(session.acquisition_uuid)}
+
+    def _failed(self, unit: _Unit, step: str, result: AgentResult) -> UnitResult:
+        return self._result(
+            unit,
+            UNIT_FAILED,
+            result.error or "failed",
+            _error_code(result),
+            step=step,
+            status_code=result.status_code,
+            **self._session_extra(),
+        )

@@ -1,0 +1,336 @@
+"""RceBackend against a fake conductor: config checks and per-camera results."""
+
+import logging
+from datetime import datetime
+from importlib.metadata import entry_points
+
+import pytest
+import yaml
+
+camera = pytest.importorskip("msw_plugin_api.camera")
+
+from rpi_camera_ensemble.conductor.models import (  # noqa: E402
+    AgentResult,
+    AgentStatusResponse,
+    EnsembleResult,
+)
+from rpi_camera_ensemble.integrations.msw import RceBackend  # noqa: E402
+
+CameraConfigError = camera.CameraConfigError
+CameraTarget = camera.CameraTarget
+CameraUnitSpec = camera.CameraUnitSpec
+
+AGENTS = {
+    "cam_a": ("pi-a.example", "top"),
+    "cam_b": ("pi-b.example", "side"),
+    "cam_c": ("pi-c.example", "front"),
+}
+TARGET = CameraTarget(
+    acqdir="/data/sub/video", basename="vid", host_relpath="sub/beh", host_name="beh"
+)
+
+
+class FakeConductor:
+    """Records the calls; ``unreachable`` agents fail setup, ``fail`` maps a
+    command to the agents on which it fails."""
+
+    instances: list["FakeConductor"] = []
+
+    def __init__(self, config, ensemble_config, unreachable=(), fail=None):
+        self.config = config
+        self.ensemble_config = ensemble_config
+        self.unreachable = set(unreachable)
+        self.fail = fail or {}
+        self.agents: dict[str, object] = {}
+        self.calls: list[tuple] = []
+        self.stopped = 0
+        self._stop_sent = False
+        FakeConductor.instances.append(self)
+
+    def start(self):
+        self.calls.append(("start",))
+
+    def setup_agents(self):
+        self.calls.append(("setup_agents",))
+        for name in self.ensemble_config.agents:
+            if name in self.agents:
+                continue
+            if name in self.unreachable:
+                raise ConnectionError(f"Agent {name} is not reachable")
+            self.agents[name] = object()
+
+    def agent_status(self):
+        return [
+            AgentStatusResponse(
+                agent_name=name,
+                ok=True,
+                status={"status": {"api": True}},
+                timestamp=datetime.now(),
+            )
+            for name in self.agents
+        ]
+
+    def _run(self, op):
+        results = EnsembleResult()
+        for name in self.agents:
+            if name in self.fail.get(op, ()):
+                results[name] = AgentResult(
+                    agent_name=name,
+                    success=False,
+                    status_code=503,
+                    error=f"{op} broke",
+                    body={"success": False, "error": f"{op} broke"},
+                )
+            else:
+                results[name] = AgentResult(agent_name=name, success=True)
+        return results
+
+    def initialize_acquisition(self, acquisition_path, acquisition_name, **kw):
+        self.calls.append(("init", acquisition_path, acquisition_name, kw))
+        self.ensemble_config.initialize_session(acquisition_path, acquisition_name)
+        self._stop_sent = False
+        return self._run("init")
+
+    def start_preview(self, **kw):
+        self.calls.append(("preview", kw))
+        return self._run("preview")
+
+    def start_recording(self, **kw):
+        self.calls.append(("record", kw))
+        return self._run("record")
+
+    @property
+    def stop_pending(self):
+        return self.ensemble_config.session is not None and not self._stop_sent
+
+    def stop_acquisition(self, **kw):
+        self.calls.append(("stop_acquisition", kw))
+        self._stop_sent = True
+        return self._run("stop")
+
+    def stop(self):
+        self.stopped += 1
+        raise RuntimeError("cleanup failed")
+
+
+@pytest.fixture
+def ensemble_yaml(tmp_path):
+    path = tmp_path / "ensemble.yaml"
+    agents = {
+        name: {"api_url": f"http://{host}:8876", "camera_config": {"description": d}}
+        for name, (host, d) in AGENTS.items()
+    }
+    path.write_text(yaml.safe_dump({"agents": agents}))
+    return str(path)
+
+
+def make_backend(**fake):
+    FakeConductor.instances.clear()
+    return RceBackend(
+        conductor_factory=lambda cfg, ens: FakeConductor(cfg, ens, **fake)
+    )
+
+
+def by_name(results):
+    return {r.name: r for r in results}
+
+
+# configure
+
+
+def test_is_camera_backend_and_registered():
+    backend = RceBackend()
+    assert isinstance(backend, camera.CameraBackend)
+    assert backend.acq_type == "video_rce"
+    eps = entry_points(group=camera.CAMERA_ENTRY_POINT_GROUP)
+    (ep,) = [ep for ep in eps if ep.name == "rce"]
+    assert ep.value == "rpi_camera_ensemble.integrations.msw:RceBackend"
+
+
+@pytest.mark.parametrize(
+    ("settings", "units", "match"),
+    [
+        ({}, [], "'config'"),
+        ({"config": "CFG", "port": 1}, [], "unknown"),
+        ({"config": "/nonexistent.yaml"}, [], "cannot load"),
+        ({"config": "CFG"}, [CameraUnitSpec("nope")], "exactly one agent"),
+        (
+            {"config": "CFG"},
+            [CameraUnitSpec("top", hw_id="pi-b.example")],
+            "does not match",
+        ),
+        ({"config": "CFG"}, [CameraUnitSpec("top", settings={"x": 1})], "settings"),
+        ({"config": "CFG"}, [CameraUnitSpec("top"), CameraUnitSpec("top")], "unique"),
+    ],
+)
+def test_configure_rejects(ensemble_yaml, settings, units, match):
+    if settings.get("config") == "CFG":
+        settings = {**settings, "config": ensemble_yaml}
+    with pytest.raises(CameraConfigError, match=match):
+        RceBackend().configure(settings, units)
+
+
+def test_configure_needs_descriptions_without_units(tmp_path):
+    path = tmp_path / "e.yaml"
+    path.write_text(
+        yaml.safe_dump(
+            {"agents": {"cam_a": {"api_url": "pi-a:1", "camera_config": {}}}}
+        )
+    )
+    with pytest.raises(CameraConfigError, match="description"):
+        RceBackend().configure({"config": str(path)}, [])
+
+
+def test_units_select_agents(ensemble_yaml, tmp_path):
+    backend = make_backend()
+    backend.configure(
+        {"config": ensemble_yaml, "data_dir": str(tmp_path)},
+        [CameraUnitSpec(" side", hw_id="PI-B.example"), CameraUnitSpec("top")],
+    )
+    results = backend.preflight()
+    (conductor,) = FakeConductor.instances
+    # cam_c is named by no unit, so the conductor never sees it
+    assert sorted(conductor.ensemble_config.agents) == ["cam_a", "cam_b"]
+    assert conductor.config.data_dir == tmp_path
+    assert [r.name for r in results] == [" side", "top"]
+    assert all(r.state == "ready" and r.ok for r in results)
+    assert results[0].extra["host"] == "pi-b.example"
+
+
+def test_no_units_uses_all_agents_by_description(ensemble_yaml):
+    backend = make_backend()
+    backend.configure({"config": ensemble_yaml}, [])
+    results = backend.preflight()
+    assert sorted(r.name for r in results) == ["front", "side", "top"]
+    assert FakeConductor.instances[0].config.data_dir is None
+
+
+def test_output_dir_is_default_data_dir(ensemble_yaml, tmp_path):
+    backend = RceBackend(
+        output_dir=tmp_path, conductor_factory=lambda c, e: FakeConductor(c, e)
+    )
+    backend.configure({"config": ensemble_yaml}, [])
+    FakeConductor.instances.clear()
+    backend.preflight()
+    assert FakeConductor.instances[0].config.data_dir == tmp_path
+
+
+# preflight, start, stop
+
+
+def test_preflight_reports_missing_agent(ensemble_yaml):
+    backend = make_backend(unreachable={"cam_b"})
+    backend.configure({"config": ensemble_yaml}, [])
+    results = by_name(backend.preflight())
+    assert results["side"].state == "missing"
+    assert not results["side"].ok
+    assert results["side"].error_code == "unreachable"
+    assert results["top"].state == results["front"].state == "ready"
+
+    # the missing agent is never sent an acquisition command
+    started = by_name(backend.start(TARGET))
+    conductor = FakeConductor.instances[0]
+    assert "cam_b" not in conductor.agents
+    assert "cam_b" not in conductor.ensemble_config.agents
+    assert started["side"].state == "missing"
+    assert started["top"].state == "recording"
+
+
+def test_partial_start_failure(ensemble_yaml):
+    backend = make_backend(fail={"init": {"cam_a"}, "record": {"cam_b"}})
+    backend.configure({"config": ensemble_yaml}, [])
+    backend.preflight()
+    results = by_name(backend.start(TARGET))
+    conductor = FakeConductor.instances[0]
+
+    init = next(c for c in conductor.calls if c[0] == "init")
+    assert init == ("init", "sub/beh", "beh", {"raise_on_failure": False})
+    assert ("record", {"raise_on_failure": False}) in conductor.calls
+
+    top, side, front = results["top"], results["side"], results["front"]
+    assert (top.state, top.ok, top.extra["step"]) == (
+        "failed",
+        False,
+        "initialize_acquisition",
+    )
+    assert top.error == "init broke"
+    assert top.error_code == "acquisition_failed"
+    assert (side.state, side.extra["step"]) == ("failed", "start_recording")
+    assert front.state == "recording" and front.ok
+    assert front.files == []
+    assert front.extra["host"] == "pi-c.example"
+    assert front.extra["acquisition_path"] == "sub/beh"
+    assert front.extra["acquisition_uuid"]
+
+
+def test_start_skips_later_steps_when_all_fail_init(ensemble_yaml):
+    backend = make_backend(fail={"init": set(AGENTS)})
+    backend.configure({"config": ensemble_yaml}, [])
+    results = backend.start(TARGET)
+    ops = [c[0] for c in FakeConductor.instances[0].calls]
+    assert "preview" not in ops
+    assert all(r.state == "failed" for r in results)
+
+
+def test_stop_is_idempotent(ensemble_yaml):
+    backend = make_backend(fail={"stop": {"cam_c"}})
+    backend.configure({"config": ensemble_yaml}, [])
+    backend.preflight()
+    backend.start(TARGET)
+    first = backend.stop("done")
+    second = backend.stop("again")
+    conductor = FakeConductor.instances[0]
+    assert second is first
+    assert [c for c in conductor.calls if c[0] == "stop_acquisition"] == [
+        ("stop_acquisition", {"raise_on_failure": False})
+    ]
+    results = by_name(first)
+    assert results["top"].state == "stopped" and results["top"].ok
+    assert results["front"].state == "failed"
+    assert results["front"].extra["step"] == "stop_acquisition"
+
+
+def test_stop_before_start_sends_nothing(ensemble_yaml):
+    backend = make_backend()
+    backend.configure({"config": ensemble_yaml}, [])
+    backend.preflight()
+    results = backend.stop("aborted")
+    assert all(r.state == "stopped" for r in results)
+    assert not any(c[0] == "stop_acquisition" for c in FakeConductor.instances[0].calls)
+
+
+def test_close_swallows_errors_and_is_idempotent(ensemble_yaml):
+    backend = make_backend()
+    backend.configure({"config": ensemble_yaml}, [])
+    backend.preflight()
+    backend.close()
+    backend.close()
+    assert FakeConductor.instances[0].stopped == 1
+
+
+def test_conductor_error_fails_every_unit(ensemble_yaml):
+    def broken(cfg, ens):
+        raise OSError("no log dir")
+
+    backend = RceBackend(conductor_factory=broken)
+    backend.configure({"config": ensemble_yaml}, [])
+    results = backend.preflight()
+    assert {r.state for r in results} == {"failed"}
+    assert {r.error_code for r in results} == {"conductor_error"}
+
+
+def test_conductor_console_handler_is_removed(ensemble_yaml):
+    root = logging.getLogger()
+    level = root.level
+
+    def noisy(cfg, ens):
+        root.addHandler(logging.StreamHandler())
+        root.setLevel(logging.DEBUG)
+        return FakeConductor(cfg, ens)
+
+    before = list(root.handlers)
+    backend = RceBackend(conductor_factory=noisy)
+    backend.configure({"config": ensemble_yaml}, [])
+    backend.preflight()
+    assert root.handlers == before
+    assert root.level == level

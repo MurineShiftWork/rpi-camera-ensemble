@@ -40,6 +40,9 @@ rce-agent = "rpi_camera_ensemble.cli.agent.entrypoint:rce_agent_cli"
 rce-conductor = "rpi_camera_ensemble.cli.conductor.entrypoint:rce_conductor_cli"
 rce-acquisition = "rpi_camera_ensemble.cli.acquisition.acquisition:rce_acquisition_cli"
 
+[project.entry-points."msw.camera"]
+rce = "rpi_camera_ensemble.integrations.msw:RceBackend"
+
 # ---------------------------------------------------------------------------
 # Build
 # ---------------------------------------------------------------------------
@@ -92,8 +95,12 @@ rpi = [
     "rpi-camera-ensemble[agent,lgpio]",
     "picamera2; platform_machine == 'aarch64'",
 ]
+msw = [
+    "rpi-camera-ensemble[conductor]",
+    "msw-plugin-api>=0.4.0",
+]
 all = [
-    "rpi-camera-ensemble[conductor,rpi]",
+    "rpi-camera-ensemble[conductor,rpi,msw]",
 ]
 dev = [
     "commitizen",
@@ -104,6 +111,7 @@ dev = [
     "mypy",
     "types-PyYAML",
     "aiohttp",
+    "msw-plugin-api>=0.4.0",
 ]
 docs = [
     "mkdocs-material",

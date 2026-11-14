@@ -21,12 +21,14 @@ def test_package_importable():
 # ---------------------------------------------------------------------------
 
 
-def test_camera_config_default_ttl_is_lgpio():
+def test_camera_config_ttl_defaults_to_the_agent_with_lgpio():
     from rpi_camera_ensemble.config.camera.camera import CameraConfig, TTLLibrary
+    from rpi_camera_ensemble.config.hardware import AgentHardware
 
     cfg = CameraConfig()
-    assert cfg.ttl.library == TTLLibrary.LGPIO
-    assert cfg.ttl.gpiochip == 0
+    assert cfg.ttl.library == "agent"
+    assert cfg.ttl.gpiochip == "agent"
+    assert AgentHardware().ttl_library == TTLLibrary.LGPIO
 
 
 def test_conductor_config_defaults():

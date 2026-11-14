@@ -170,7 +170,12 @@ curl -H "Authorization: Bearer $RCE_API_TOKEN" http://cam01.local:8876/api/v1/ag
 
 ## TTL synchronization
 
-TTL is configured per agent inside `ensemble.yaml` under `camera_config.ttl`. Default backend is `lgpio` (recommended):
+The GPIO facts of each Pi (TTL library, GPIO chip, pins, sensor mode) live in its agent
+config under `hardware`, rendered by the deploy (`deploy/group_vars/all.yaml`, overridable
+per host). The agent finds the header GPIO chip by label when it starts (`pinctrl-rp1` on a
+Pi 5, `pinctrl-bcm2711` / `pinctrl-bcm2835` on earlier models), because its number depends on
+the kernel. `camera_config.ttl` in `ensemble.yaml` leaves these fields at `agent` and
+overrides one only when it sets it. Pins are BCM GPIO numbers (0 to 27):
 
 ```yaml
 agents:
@@ -178,11 +183,12 @@ agents:
     api_url: http://192.168.1.10:8876
     camera_config:
       ttl:
-        library: lgpio
-        gpiochip: 0       # RPi 4: 0, RPi 5: 4
-        out_pin: 25       # emits 1 ms pulse on each encoded frame
-        in_pin: 23        # records edge timestamps from external trigger
         out_duration_us: 1000
+        # optional overrides of the agent's hardware settings:
+        # library: lgpio
+        # gpiochip: pinctrl-rp1  # a label, or a number for /dev/gpiochipN
+        # out_pin: 25            # emits a pulse on each encoded frame; null disables
+        # in_pin: 23             # records edges from an external trigger; null disables
 ```
 
 `lgpio` uses the GPIO character device directly (no libgpiod needed):
@@ -191,7 +197,8 @@ agents:
 pip install lgpio
 ```
 
-> **RPi 5 note**: set `gpiochip: 4` (RP1 southbridge). RPi 4 uses `gpiochip: 0`.
+> **RPi 5 note**: leave `gpiochip` to the agent; RP1 is gpiochip4 on early Pi 5 kernels and
+> gpiochip0 on current ones. `gpiodetect` on the Pi lists the chips.
 
 ---
 

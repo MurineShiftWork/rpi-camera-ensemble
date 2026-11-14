@@ -4,3 +4,9 @@ api_port: {{ agent_api_port }}
 data_dir: {{ data_dir }}
 log_dir: {{ agent_log_dir }}
 log_level: INFO
+hardware:
+  gpiochip: {{ gpiochip | to_json }}
+  ttl_library: {{ ttl_library | to_json }}
+  ttl_out_pin: {{ ttl_out_pin | to_json }}
+  ttl_in_pin: {{ ttl_in_pin | to_json }}
+  sensor_mode: {{ sensor_mode | to_json }}

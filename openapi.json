@@ -569,6 +569,9 @@
             "title": "Debug",
             "type": "boolean"
           },
+          "hardware": {
+            "$ref": "#/components/schemas/AgentHardware"
+          },
           "instance_name": {
             "title": "Instance Name",
             "type": "string"
@@ -604,6 +607,71 @@
           "instance_name"
         ],
         "title": "AgentConfig",
+        "type": "object"
+      },
+      "AgentHardware": {
+        "additionalProperties": false,
+        "description": "Facts of the agent's Pi, used where a camera config leaves them to the agent.\n\n``gpiochip``: ``\"auto\"`` finds the header chip by label at agent start; a label\n(e.g. ``\"pinctrl-rp1\"``) selects that chip; a number is ``/dev/gpiochipN``.\nPins are BCM GPIO numbers (0 to 27 on the header); ``None`` disables that TTL line.",
+        "properties": {
+          "gpiochip": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "auto",
+            "title": "Gpiochip"
+          },
+          "sensor_mode": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "picamera2 sensor mode, e.g. {'output_size': [640, 480], 'bit_depth': 10}; unset lets picamera2 choose",
+            "title": "Sensor Mode"
+          },
+          "ttl_in_pin": {
+            "anyOf": [
+              {
+                "maximum": 27.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 23,
+            "title": "Ttl In Pin"
+          },
+          "ttl_library": {
+            "$ref": "#/components/schemas/TTLLibrary",
+            "default": "lgpio"
+          },
+          "ttl_out_pin": {
+            "anyOf": [
+              {
+                "maximum": 27.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 25,
+            "title": "Ttl Out Pin"
+          }
+        },
+        "title": "AgentHardware",
         "type": "object"
       },
       "AgentInfoResponse": {
@@ -1053,31 +1121,51 @@
       },
       "TTLParams": {
         "additionalProperties": false,
-        "description": "GPIO pin and timing settings for TTL frame-sync pulses.\n\n``out_pin`` emits a pulse on every encoded frame; ``in_pin`` records edge\ntimestamps from an external trigger source. Set ``gpiochip=4`` on RPi 5\n(RP1 southbridge) and ``gpiochip=0`` on RPi 4.",
+        "description": "GPIO pin and timing settings for TTL frame-sync pulses.\n\n``out_pin`` emits a pulse on every encoded frame; ``in_pin`` records edge\ntimestamps from an external trigger source; ``None`` disables either. Pins are\nBCM GPIO numbers. ``library``, ``gpiochip`` and the pins default to ``\"agent\"``:\nthe agent's hardware settings, which know the Pi model. Any other value overrides\nthem. ``gpiochip`` is a chip number (``/dev/gpiochipN``) or label\n(e.g. ``\"pinctrl-rp1\"``).",
         "properties": {
           "gpiochip": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Gpiochip",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "agent",
+            "title": "Gpiochip"
           },
           "in_pin": {
             "anyOf": [
               {
-                "maximum": 40.0,
-                "minimum": 1.0,
+                "maximum": 27.0,
+                "minimum": 0.0,
                 "type": "integer"
+              },
+              {
+                "const": "agent",
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "default": 23,
+            "default": "agent",
             "title": "In Pin"
           },
           "library": {
-            "$ref": "#/components/schemas/TTLLibrary",
-            "default": "lgpio"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TTLLibrary"
+              },
+              {
+                "const": "agent",
+                "type": "string"
+              }
+            ],
+            "default": "agent",
+            "title": "Library"
           },
           "out_duration_us": {
             "default": 1000,
@@ -1093,15 +1181,19 @@
           "out_pin": {
             "anyOf": [
               {
-                "maximum": 40.0,
-                "minimum": 1.0,
+                "maximum": 27.0,
+                "minimum": 0.0,
                 "type": "integer"
+              },
+              {
+                "const": "agent",
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "default": 25,
+            "default": "agent",
             "title": "Out Pin"
           }
         },

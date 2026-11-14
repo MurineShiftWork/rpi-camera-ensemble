@@ -1,12 +1,23 @@
 # TTL library to install on each Pi.
-# lgpio  — default, works on RPi 4 + RPi 5, pip-installable, no daemon (recommended)
-# pigpio — legacy, RPi 4 only, requires build from source and pigpiod daemon
+# lgpio: default, works on RPi 4 + RPi 5, pip-installable, no daemon (recommended)
+# pigpio: legacy, RPi 4 only, requires build from source and pigpiod daemon
 ttl_library: lgpio
 
-# gpiochip device number
-#   RPi 4: 0  (/dev/gpiochip0)
-#   RPi 5: 4  (/dev/gpiochip4, RP1 southbridge)
-gpiochip: 0
+# Hardware facts rendered into the agent config (hardware:). They are the defaults for
+# every session; a camera config in the ensemble YAML overrides a field only when it
+# sets it. Set per host in the inventory where a rig differs.
+#
+# Header GPIO chip: "auto" finds it by label when the agent starts (pinctrl-rp1 on a
+# Pi 5, pinctrl-bcm2711 / pinctrl-bcm2835 on earlier models); a label selects that
+# chip, a number is /dev/gpiochipN. The number depends on the kernel (RP1 is
+# gpiochip4 on early Pi 5 kernels, gpiochip0 on current ones), so prefer a label.
+gpiochip: auto
+# BCM GPIO numbers (0 to 27), not physical pin numbers; null disables the line.
+ttl_out_pin: 25
+ttl_in_pin: 23
+# picamera2 sensor mode, e.g. {output_size: [640, 480], bit_depth: 10}; null lets
+# picamera2 choose from the resolution.
+sensor_mode: null
 
 # Boot config, set by Pi model (/proc/device-tree/model); override per host in the
 # inventory. CMA size in MB on the vc4-kms-v3d overlay line, one of the overlay's

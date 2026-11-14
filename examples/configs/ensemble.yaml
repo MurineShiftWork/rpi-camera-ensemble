@@ -42,8 +42,6 @@ agents:
           bitrate: 10000000
           repeat: true
       ttl:
-        library: lgpio
-        gpiochip: 0
         out_pin: 8
         in_pin: 16
         out_duration_us: 1000

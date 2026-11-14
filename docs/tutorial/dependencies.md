@@ -21,7 +21,8 @@ pip install "rpi-camera-ensemble[agent,lgpio]"
 
 ### RPi 5 note
 
-Use `gpiochip: 4` in the agent camera config (RP1 southbridge). RPi 4 uses `gpiochip: 0`.
+The agent finds the header GPIO chip by its label (`pinctrl-rp1`); its number is 4 on early
+Pi 5 kernels and 0 on current ones. `gpiodetect` lists the chips.
 
 ## Legacy: pigpio
 

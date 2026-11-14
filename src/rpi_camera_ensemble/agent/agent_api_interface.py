@@ -1,3 +1,4 @@
+import subprocess
 from datetime import timedelta
 from typing import TYPE_CHECKING, TypeVar, cast
 from uuid import UUID
@@ -149,6 +150,14 @@ class AgentAPIInterface:
         except ValueError as e:
             return _checked(
                 AcquisitionInitResponse, failed_reply(str(e), INVALID_REQUEST)
+            )
+
+        # Fill in the camera config fields left to the agent (GPIO chip, pins, ...)
+        try:
+            acquisition_request = self.agent.with_hardware(acquisition_request)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as e:
+            return _checked(
+                AcquisitionInitResponse, failed_reply(str(e), ACQUISITION_FAILED)
             )
 
         # Check disk space

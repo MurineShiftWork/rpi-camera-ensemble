@@ -1,5 +1,5 @@
 from enum import StrEnum
-from typing import Self
+from typing import Annotated, Final, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -38,18 +38,29 @@ class CameraStatus(StrEnum):
     ERROR = "error"
 
 
+# A camera config field with this value takes the agent's hardware setting
+# (`AgentConfig.hardware`, rendered on each Pi by the deploy).
+FROM_AGENT: Final = "agent"
+
+# BCM GPIO number (the header carries GPIO 0 to 27), not the physical pin number.
+BcmPin = Annotated[int, Field(ge=0, le=27)]
+
+
 class TTLParams(StrictModel):
     """GPIO pin and timing settings for TTL frame-sync pulses.
 
     ``out_pin`` emits a pulse on every encoded frame; ``in_pin`` records edge
-    timestamps from an external trigger source. Set ``gpiochip=4`` on RPi 5
-    (RP1 southbridge) and ``gpiochip=0`` on RPi 4.
+    timestamps from an external trigger source; ``None`` disables either. Pins are
+    BCM GPIO numbers. ``library``, ``gpiochip`` and the pins default to ``"agent"``:
+    the agent's hardware settings, which know the Pi model. Any other value overrides
+    them. ``gpiochip`` is a chip number (``/dev/gpiochipN``) or label
+    (e.g. ``"pinctrl-rp1"``).
     """
 
-    library: TTLLibrary = TTLLibrary.LGPIO
-    gpiochip: int = Field(default=0, ge=0)  # RPi 4: 0, RPi 5: 4
-    out_pin: int | None = Field(default=25, ge=1, le=40)
-    in_pin: int | None = Field(default=23, ge=1, le=40)
+    library: TTLLibrary | Literal["agent"] = FROM_AGENT
+    gpiochip: Annotated[int, Field(ge=0)] | str = FROM_AGENT
+    out_pin: BcmPin | Literal["agent"] | None = FROM_AGENT
+    in_pin: BcmPin | Literal["agent"] | None = FROM_AGENT
     out_duration_us: int = Field(default=1000, ge=1, le=100000)
     out_mode: TTLOutMode = TTLOutMode.QUEUE
 

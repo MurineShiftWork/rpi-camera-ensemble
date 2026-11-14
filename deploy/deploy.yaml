@@ -183,6 +183,30 @@
       changed_when: false
       failed_when: gpiodetect_check.rc != 0
 
+    # The agent resolves gpiochip the same way when it starts; checked here so a Pi
+    # without the expected chip fails the deploy instead of the first acquisition.
+    - name: List the GPIO chips
+      command: gpiodetect
+      register: gpiodetect_out
+      changed_when: false
+
+    - name: Check the configured GPIO chip exists
+      vars:
+        chip_labels: "{{ gpiodetect_out.stdout | regex_findall('(?m)^gpiochip[0-9]+\\s+\\[([^\\]]*)\\]') }}"
+        chip_names: "{{ gpiodetect_out.stdout | regex_findall('(?m)^(gpiochip[0-9]+)') }}"
+        wanted: >-
+          {{ ['pinctrl-rp1', 'pinctrl-bcm2711', 'pinctrl-bcm2835'] if gpiochip == 'auto'
+             else [gpiochip | string] }}
+      assert:
+        that: >-
+          (gpiochip | string is match('^[0-9]+$') and ('gpiochip' ~ gpiochip) in chip_names)
+          or (wanted | intersect(chip_labels) | length > 0)
+        fail_msg: >-
+          gpiochip={{ gpiochip }} matches no GPIO chip on {{ inventory_hostname }}:
+          {{ gpiodetect_out.stdout_lines | join('; ') }}
+        success_msg: "{{ gpiodetect_out.stdout_lines | join('; ') }}"
+      when: ttl_library == 'lgpio'
+
     - name: Check if pigpiod already installed
       stat:
         path: /usr/local/bin/pigpiod

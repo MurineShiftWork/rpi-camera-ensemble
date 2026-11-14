@@ -17,6 +17,7 @@ from rpi_camera_ensemble.config.acquisition import (
     AcquisitionStatusResponse,
 )
 from rpi_camera_ensemble.config.camera.camera import CameraConfig, CameraStatus
+from rpi_camera_ensemble.config.hardware import AgentHardware, apply_hardware
 from rpi_camera_ensemble.utils.ttl.emitter import TTLEmitter, TTLEmitterBase
 from rpi_camera_ensemble.utils.ttl.receiver import TTLReceiver, TTLReceiverBase
 
@@ -44,6 +45,10 @@ class Acquisition:
         camera_config: CameraConfig,
         instance_name: str | None = None,
     ) -> None:
+        # Fields left to the agent are filled in by the agent before the process
+        # starts; a standalone acquisition takes the hardware defaults.
+        camera_config = apply_hardware(camera_config, AgentHardware())
+
         # Inputs
         self.session: AcquisitionSession = session
         self.settings: AcquisitionSettings = settings

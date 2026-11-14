@@ -1,5 +1,6 @@
 import multiprocessing as mp
 import signal
+import subprocess
 import threading
 import time
 from collections import deque
@@ -25,6 +26,7 @@ from rpi_camera_ensemble.config.api_models import (
     AgentInfoResponse,
     AgentStatusResponse,
 )
+from rpi_camera_ensemble.config.hardware import apply_hardware, resolve_gpiochip
 from rpi_camera_ensemble.utils import get_data_dir_disk_usage, resolve_path
 from rpi_camera_ensemble.utils.log import setup_logging_to_files
 
@@ -62,6 +64,8 @@ class Agent:
         )
         self._ensure_dirs()
         self.capabilities = detect_capabilities()
+        # Header GPIO chip number, found by label at start (None: not found)
+        self.gpiochip: int | None = self._resolve_gpiochip()
         self.acquisition_process_mgr = AcquisitionProcessManager(
             instance_name=config.instance_name
         )
@@ -138,6 +142,30 @@ class Agent:
                 f"outside the agent data_dir {data_dir}"
             )
         return target
+
+    def _resolve_gpiochip(self) -> int | None:
+        """The chip number for ``hardware.gpiochip``; None (logged) if not found."""
+        spec = self.config.hardware.gpiochip
+        try:
+            chip = resolve_gpiochip(spec)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as e:
+            self._logger.warning(f"GPIO chip {spec!r} not resolved: {e}")
+            return None
+        self._logger.info(f"GPIO chip {spec!r} is /dev/gpiochip{chip}")
+        return chip
+
+    def with_hardware(
+        self, acquisition_request: AgentAcquisitionRequest
+    ) -> AgentAcquisitionRequest:
+        """The request with the camera config fields left to the agent filled in.
+
+        Raises:
+            ValueError, RuntimeError: a GPIO chip the config needs is not found.
+        """
+        camera_config = apply_hardware(
+            acquisition_request.camera_config, self.config.hardware, self.gpiochip
+        )
+        return acquisition_request.model_copy(update={"camera_config": camera_config})
 
     def create_acquisition_paths(
         self,

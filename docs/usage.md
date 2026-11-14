@@ -91,11 +91,15 @@ hardware (e.g. behaviour tracking, ephys systems).
 camera_config:
   ttl:
     library: lgpio          # lgpio (RPi 4 + RPi 5) or pigpio (legacy)
-    gpiochip: 0             # RPi 4: 0 / RPi 5: 4
-    out_pin: 25             # frame sync output
-    in_pin: 23              # external trigger input
+    gpiochip: pinctrl-rp1   # chip label, or a number for /dev/gpiochipN
+    out_pin: 25             # frame sync output (BCM GPIO number, 0 to 27)
+    in_pin: 23              # external trigger input (BCM GPIO number)
     out_duration_us: 1000   # pulse width in microseconds
 ```
+
+`library`, `gpiochip`, `out_pin` and `in_pin` default to `agent`: the values in the agent
+config's `hardware` section, which the deploy renders per Pi. Set them in the ensemble only
+to override the agent; `null` disables a pin.
 
 The `h264_ttl` encoder type must be selected (default) for frame-sync output
 pulses to be emitted.

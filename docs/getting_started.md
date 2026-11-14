@@ -27,8 +27,8 @@ pip install "rpi-camera-ensemble[agent,lgpio]"
 sudo apt install -y python3-picamera2 gpiod
 ```
 
-> **RPi 5 note:** the GPIO subsystem changed in RPi 5. Use `lgpio` (not `pigpio`)
-> and set `gpiochip: 4` in your camera config (see Camera Configuration below).
+> **RPi 5 note:** the GPIO subsystem changed in RPi 5. Use `lgpio` (not `pigpio`). The agent
+> finds the header GPIO chip by label (`pinctrl-rp1`) when it starts.
 
 ### Install from source
 
@@ -112,20 +112,15 @@ agents:
     api_url: http://192.168.1.10:8876
     camera_config:
       ttl:
-        library: lgpio
-        gpiochip: 0        # RPi 4: 0 / RPi 5: 4
-        out_pin: 25
-        in_pin: 23
+        # library, gpiochip, out_pin and in_pin come from the agent config
+        # (hardware:); set one here only to override it for this session
         out_duration_us: 1000
 
   rpi-02:
     api_url: http://192.168.1.11:8876
     camera_config:
       ttl:
-        library: lgpio
-        gpiochip: 0
-        out_pin: 25
-        in_pin: 23
+        out_pin: 24        # override: BCM GPIO number
         out_duration_us: 1000
 ```
 

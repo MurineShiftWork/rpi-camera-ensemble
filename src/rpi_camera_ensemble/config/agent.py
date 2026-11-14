@@ -3,6 +3,7 @@ from pathlib import Path
 from pydantic import Field, SecretStr, field_validator
 
 from rpi_camera_ensemble.config._mixin import ConfigMixin, StrictModel
+from rpi_camera_ensemble.config.hardware import AgentHardware
 from rpi_camera_ensemble.config.token import resolve_api_token
 from rpi_camera_ensemble.naming import check_agent_name
 
@@ -36,6 +37,9 @@ class AgentConfig(ConfigMixin, StrictModel):
     # Directories
     log_dir: Path = Path()  # Path("/home/pi/log")
     data_dir: Path = Path()  # Path("/home/pi/data")
+
+    # Facts of this Pi, used where a camera config leaves them to the agent
+    hardware: AgentHardware = Field(default_factory=AgentHardware)
 
     @field_validator("instance_name")
     @classmethod

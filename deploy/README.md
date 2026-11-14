@@ -103,7 +103,8 @@ boot). `-e verify_agent=false` skips the whole check.
 6. Creates a venv at `/opt/rce/venv` with `--system-site-packages`
 7. Installs the wheel with `[agent,lgpio]` (or `[agent,pigpio]`) into the venv, prints the
    installed version, and restarts the agent if it changed
-8. Deploys agent config to `/home/pi/.rce/rce-agent.yaml` (hostname → `instance_name`)
+8. Deploys agent config to `/home/pi/.rce/rce-agent.yaml` (hostname → `instance_name`, the
+   hardware facts above under `hardware:`)
 9. Installs and enables `rce-agent.service` (systemd)
 
 ## Boot config
@@ -122,11 +123,34 @@ inventory (e.g. `boot_cma_mb=256` on a 1 GB board).
 
 ## TTL library
 
-Set in `group_vars/all.yaml`:
+Set in `group_vars/all.yaml`, or per host in the inventory:
 
 ```yaml
 ttl_library: lgpio   # lgpio (default) or pigpio
-gpiochip: 0          # RPi 4: 0, RPi 5: 4
+gpiochip: auto       # header chip by label; or a label, or a number for /dev/gpiochipN
+ttl_out_pin: 25      # BCM GPIO numbers (0 to 27); null disables the line
+ttl_in_pin: 23
+sensor_mode: null    # e.g. {output_size: [640, 480], bit_depth: 10}
+```
+
+These are rendered into the agent config under `hardware:` and are the defaults for every
+session; a camera config in the ensemble YAML overrides a field only when it sets it. With
+`auto` the agent looks up the chip with `gpiodetect` when it starts: `pinctrl-rp1` on a Pi 5,
+`pinctrl-bcm2711` / `pinctrl-bcm2835` on earlier models. The chip number depends on the kernel
+(RP1 is gpiochip4 on early Pi 5 kernels and gpiochip0 on current ones), so a fixed number can
+break after a kernel upgrade.
+
+Per host, the inventory format decides how a value is read. In the INI inventory a `key=value`
+is parsed as a Python literal, so a disabled pin is `ttl_in_pin=None`; `null` there is the
+string `"null"`, which the agent refuses at start. A `sensor_mode` mapping is easier to write
+in YAML, in `host_vars/<host>.yaml` next to the inventory:
+
+```yaml
+# host_vars/<host>.yaml
+ttl_in_pin: null
+sensor_mode:
+  output_size: [1332, 990]
+  bit_depth: 10
 ```
 
 ## Templates

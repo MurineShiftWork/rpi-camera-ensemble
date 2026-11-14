@@ -20,10 +20,7 @@ agents:
     api_url: http://192.0.2.10:8876
     camera_config:
       ttl:
-        library: lgpio
-        gpiochip: 0
-        out_pin: 25
-        in_pin: 23
+        out_pin: 25  # overrides the agent's hardware.ttl_out_pin
 """
 
 

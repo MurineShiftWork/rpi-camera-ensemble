@@ -339,6 +339,7 @@ def _client(manager: _FakeManager, disk_ok: bool = True) -> TestClient:
         has_sufficient_disk_space=lambda acquisition_request: disk_ok,
         create_acquisition_paths=lambda **_: None,
         acquisition_dir=lambda acquisition_path: None,
+        with_hardware=lambda acquisition_request: acquisition_request,
     )
     app = create_api()
     app.state.agent_interface = AgentAPIInterface(agent)  # type: ignore[arg-type]

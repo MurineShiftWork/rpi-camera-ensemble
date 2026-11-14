@@ -42,8 +42,6 @@ agents:
           bitrate: 10000000
           repeat: true
       ttl:
-        library: lgpio
-        gpiochip: 0
         out_pin: 25
         in_pin: 23
         out_duration_us: 1000
@@ -88,8 +86,6 @@ agents:
           bitrate: 10000000
           repeat: true
       ttl:
-        library: lgpio
-        gpiochip: 0
         out_pin: 25
         in_pin: 23
         out_duration_us: 1000
@@ -134,8 +130,6 @@ agents:
           bitrate: 10000000
           repeat: true
       ttl:
-        library: lgpio
-        gpiochip: 0
         out_pin: 25
         in_pin: 23
         out_duration_us: 1000
@@ -180,8 +174,6 @@ agents:
           bitrate: 10000000
           repeat: true
       ttl:
-        library: lgpio
-        gpiochip: 0
         out_pin: 25
         in_pin: 23
         out_duration_us: 1000

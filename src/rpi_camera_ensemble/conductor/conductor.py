@@ -13,6 +13,7 @@ from rpi_camera_ensemble import API_SCHEMA_VERSION, __version__, naming
 from rpi_camera_ensemble.conductor.agent_client import AgentClient
 from rpi_camera_ensemble.conductor.models import (
     INCOMPATIBLE_AGENT,
+    UNAUTHORIZED,
     UNREACHABLE,
     WRONG_AGENT,
     AgentConnection,
@@ -23,6 +24,7 @@ from rpi_camera_ensemble.conductor.models import (
 )
 from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
 from rpi_camera_ensemble.config.conductor import ConductorConfig
+from rpi_camera_ensemble.config.token import API_TOKEN_ENV, resolve_api_token
 from rpi_camera_ensemble.utils.log import setup_logging_to_files
 
 # Extra seconds the conductor waits for a fan-out beyond the HTTP timeout, so the
@@ -30,7 +32,7 @@ from rpi_camera_ensemble.utils.log import setup_logging_to_files
 _FAN_OUT_MARGIN_S = 5.0
 # Requests `_check_agent` makes one after another; each is bounded by
 # `request_timeout`, the whole check by this many timeouts plus the margin.
-_SETUP_CHECK_REQUESTS = 2
+_SETUP_CHECK_REQUESTS = 3
 _SETUP_CHECK_MARGIN_S = 2.0
 
 
@@ -141,9 +143,11 @@ class Conductor:
         ``instance_name``, that name. An agent that passes is added to
         ``self.agents`` and gets a heartbeat task (if enabled); one that fails is
         left out, its result carrying the reason and an ``error_code``
-        (``unreachable``, ``incompatible_agent`` or ``wrong_agent``). Each
-        agent's checks are bounded as a whole; one that does not finish in time
-        is cancelled and reported ``unreachable``, the others still set up.
+        (``unreachable``, ``incompatible_agent``, ``wrong_agent``, or
+        ``unauthorized`` if the agent refuses the API token). The token comes from
+        the ensemble config's ``api_token`` or ``$RCE_API_TOKEN``. Each agent's
+        checks are bounded as a whole; one that does not finish in time is
+        cancelled and reported ``unreachable``, the others still set up.
 
         Args:
             raise_on_failure: Raise ``EnsembleError`` if any agent failed.
@@ -158,6 +162,7 @@ class Conductor:
         if not self._session:
             raise RuntimeError("Conductor session not initialized. Call start() first.")
 
+        token = resolve_api_token(self.ensemble_config.api_token)
         results = EnsembleResult()
         pending: dict[str, AgentClient] = {}
         for agent_name, agent_config in self.ensemble_config.agents.items():
@@ -174,6 +179,7 @@ class Conductor:
                 request_timeout=self.config.request_timeout,
                 init_timeout=self.config.init_timeout,
                 stop_timeout=self.config.stop_timeout,
+                token=token,
             )
 
         ensemble_agents = self.ensemble_config.agents
@@ -277,6 +283,22 @@ class Conductor:
                 f"the ensemble entry names {expected_name!r}",
                 WRONG_AGENT,
             )
+
+        # /agent/config needs the token, so this finds a missing or wrong one now
+        # rather than at the first command
+        try:
+            await client.get_agent_config()
+        except aiohttp.ClientResponseError as e:
+            if e.status == 401:
+                return failed(
+                    "agent requires an API token and refused this one; set "
+                    f"api_token in the ensemble config or ${API_TOKEN_ENV}",
+                    UNAUTHORIZED,
+                    e.status,
+                )
+            return failed(f"/agent/config failed: {e}", UNREACHABLE, e.status)
+        except Exception as e:  # noqa: BLE001
+            return failed(f"/agent/config failed: {type(e).__name__}: {e}", UNREACHABLE)
         return AgentResult(agent_name=name, success=True, status_code=200, body=info)
 
     def to_acquisition_template(self) -> EnsembleAcquisitionConfig:

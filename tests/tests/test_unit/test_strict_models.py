@@ -56,6 +56,16 @@ def test_agent_config_rejects_unknown_keys(tmp_path):
         AgentConfig.from_yaml(path)
 
 
+@pytest.mark.parametrize("model", [EnsembleAcquisitionConfig, AgentConfig])
+def test_errors_do_not_echo_a_misspelt_token(tmp_path, model):
+    data = _ensemble() if model is EnsembleAcquisitionConfig else {}
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump({**data, "api_tokn": "example-secret-value"}))
+    with pytest.raises(ValidationError, match="api_tokn") as exc:
+        model.from_yaml(path)
+    assert "example-secret-value" not in str(exc.value)
+
+
 def test_request_rejects_unknown_keys():
     with pytest.raises(ValidationError):
         AgentAcquisitionRequest.model_validate(

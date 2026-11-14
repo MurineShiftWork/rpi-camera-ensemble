@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from rpi_camera_ensemble.agent.agent_api_interface import AgentAPIInterface
+from rpi_camera_ensemble.agent.api.auth import require_token
 from rpi_camera_ensemble.config.agent import AgentConfig
 from rpi_camera_ensemble.config.api_models import (
     AgentInfoResponse,
@@ -31,7 +32,9 @@ def get_status(
     return agent.agent_status
 
 
-@agent_router.get("/config", response_model=AgentConfig)
+@agent_router.get(
+    "/config", response_model=AgentConfig, dependencies=[Depends(require_token)]
+)
 def get_agent_config(
     agent: AgentAPIInterface = Depends(get_agent_interface),
 ):
@@ -39,7 +42,7 @@ def get_agent_config(
     return agent.agent_config
 
 
-@agent_router.get("/logs", response_model=dict)
+@agent_router.get("/logs", response_model=dict, dependencies=[Depends(require_token)])
 def get_logs(
     agent: AgentAPIInterface = Depends(get_agent_interface),
     limit: int | None = Query(None, ge=0),

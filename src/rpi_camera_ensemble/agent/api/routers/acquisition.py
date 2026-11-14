@@ -16,6 +16,7 @@ from rpi_camera_ensemble.agent.agent_api_interface import (
     AcquisitionRequestError,
     AgentAPIInterface,
 )
+from rpi_camera_ensemble.agent.api.auth import UNAUTHORIZED, require_token
 from rpi_camera_ensemble.config.acquisition import (
     AcquisitionConfigsResponse,
     AcquisitionStatusResponse,
@@ -43,6 +44,7 @@ class _FailureBody(BaseModel):
 
 # Status codes a failed command can return, for the OpenAPI schema.
 _FAILURE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    401: {"model": _FailureBody, "description": "Missing or invalid API token"},
     409: {"model": _FailureBody, "description": "Wrong state or UUID mismatch"},
     422: {"model": _FailureBody, "description": "Invalid request or config"},
     503: {"model": _FailureBody, "description": "Camera or process failure"},
@@ -63,7 +65,8 @@ def _validation_error_text(exc: RequestValidationError) -> str:
 
 
 class _AcquisitionRoute(APIRoute):
-    """Answers a request that fails validation with the acquisition failure body.
+    """Answers a request that fails validation, or lacks the API token, with the
+    acquisition failure body.
 
     The ``detail`` list FastAPI returns by default is kept next to it.
     """
@@ -74,6 +77,18 @@ class _AcquisitionRoute(APIRoute):
         async def route_handler(request: Request) -> Response:
             try:
                 return await handler(request)
+            except HTTPException as exc:
+                if exc.status_code != 401:
+                    raise
+                return JSONResponse(
+                    status_code=401,
+                    content={
+                        "success": False,
+                        "error": exc.detail,
+                        "error_code": UNAUTHORIZED,
+                    },
+                    headers=exc.headers,
+                )
             except RequestValidationError as exc:
                 return _failure(
                     422,
@@ -143,7 +158,10 @@ def get_acquisition_configs(
 # 503 camera/hardware failure or acquisition process not responding, 507 not enough
 # storage.
 @agent_acquisition_router.post(
-    "/init", response_model=AcquisitionInitResponse, responses=_FAILURE_RESPONSES
+    "/init",
+    response_model=AcquisitionInitResponse,
+    responses=_FAILURE_RESPONSES,
+    dependencies=[Depends(require_token)],
 )
 def init_acquisition_process(
     acquisition_request: AgentAcquisitionRequest,
@@ -159,6 +177,7 @@ def init_acquisition_process(
     "/preview",
     response_model=AcquisitionStartPreviewResponse,
     responses=_FAILURE_RESPONSES,
+    dependencies=[Depends(require_token)],
 )
 def start_preview(
     agent: AgentAPIInterface = Depends(get_agent_interface),
@@ -170,6 +189,7 @@ def start_preview(
     "/record",
     response_model=AcquisitionStartRecordResponse,
     responses=_FAILURE_RESPONSES,
+    dependencies=[Depends(require_token)],
 )
 def start_recording(
     agent: AgentAPIInterface = Depends(get_agent_interface),
@@ -178,7 +198,10 @@ def start_recording(
 
 
 @agent_acquisition_router.post(
-    "/stop", response_model=AcquisitionStopResponse, responses=_FAILURE_RESPONSES
+    "/stop",
+    response_model=AcquisitionStopResponse,
+    responses=_FAILURE_RESPONSES,
+    dependencies=[Depends(require_token)],
 )
 def stop_acquisition(
     acquisition_uuid: str,

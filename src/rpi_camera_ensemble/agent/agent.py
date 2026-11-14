@@ -218,6 +218,12 @@ class Agent:
         self._maintenance_threads.append(maintenance_log_check)
 
         # API
+        api_token = self.config.resolved_api_token()
+        if api_token is None:
+            self._logger.warning(
+                "No API token configured (api_token or RCE_API_TOKEN): the agent "
+                "API accepts commands from any host that can reach it"
+            )
         self._api_thread = AgentAPIThread(
             instance_name=self.config.instance_name,
             host=self.config.api_host,
@@ -228,6 +234,8 @@ class Agent:
             state={
                 # Exposes Agent via interface class -> used by `get_agent_interface`
                 "agent_interface": self.agent_api_interface,
+                # Bearer token checked by `require_token`; None leaves the API open
+                "api_token": api_token,
             },
         )
         self._api_thread.start()

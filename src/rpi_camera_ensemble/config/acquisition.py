@@ -6,7 +6,7 @@ from typing import Any, Self, cast
 from uuid import UUID, uuid4
 
 import yaml
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 
 from rpi_camera_ensemble import naming
 from rpi_camera_ensemble.config._mixin import ConfigMixin, StrictModel
@@ -155,6 +155,9 @@ class EnsembleAcquisitionConfig(ConfigMixin, StrictModel):
     """
 
     schema_version: int = Field(default=ENSEMBLE_SCHEMA_VERSION, ge=1)
+    # Bearer token for the agents; unset falls back to $RCE_API_TOKEN. Never
+    # written back to a file (session copies, templates).
+    api_token: SecretStr | None = Field(default=None, exclude=True)
     settings: AcquisitionSettings = Field(default_factory=AcquisitionSettings)
     agents: dict[str, AgentAcquisitionConfig]  # {instance_name: config}
 

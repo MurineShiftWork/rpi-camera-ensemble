@@ -34,9 +34,13 @@ class StrictModel(BaseModel):
     Unknown keys are an error, so a misspelt field fails validation instead of
     being dropped in favour of its default. Response models stay tolerant
     (pydantic's default) so a client can read replies of a newer agent.
+
+    Error messages leave out the offending input: a config holds the API token,
+    and a misspelt ``api_tokn: <token>`` must not print the token in a log or
+    traceback. Location and reason still name what to fix.
     """
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
 
 class ConfigMixin:

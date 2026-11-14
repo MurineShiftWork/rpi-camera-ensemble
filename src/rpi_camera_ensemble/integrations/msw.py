@@ -37,6 +37,7 @@ from msw_plugin_api.camera import (
     CameraUnitSpec,
     UnitResult,
 )
+from pydantic import SecretStr
 
 from rpi_camera_ensemble import __version__
 from rpi_camera_ensemble.conductor.agent_client import agent_base_url
@@ -49,7 +50,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-SETTINGS_KEYS = frozenset({"config", "data_dir"})
+SETTINGS_KEYS = frozenset({"config", "data_dir", "token"})
 
 # Error codes for failures without an agent reply code. Agent replies carry
 # `wrong_state`, `uuid_mismatch`, `invalid_request`, `acquisition_failed` or
@@ -58,6 +59,7 @@ SETTINGS_KEYS = frozenset({"config", "data_dir"})
 CONDUCTOR_ERROR = "conductor_error"
 AGENT_UNHEALTHY = "agent_unhealthy"
 _CODE_BY_STATUS = {
+    401: "unauthorized",
     409: "wrong_state",
     422: "invalid_request",
     503: "acquisition_failed",
@@ -116,6 +118,8 @@ class RceBackend:
             conductor YAML are saved under the behaviour acquisition folder.
             Defaults to ``output_dir`` if the host passed one, else the
             conductor's default (no copy saved).
+        token: Agent API token. Defaults to the ensemble YAML's ``api_token``,
+            else ``$RCE_API_TOKEN``. Never written to the saved YAML.
 
     Args:
         output_dir: Host output directory, the default ``data_dir``.
@@ -162,6 +166,9 @@ class RceBackend:
 
         data_dir = settings.get("data_dir") or self._output_dir
         self._data_dir = Path(data_dir).expanduser() if data_dir else None
+        token = settings.get("token")
+        if token:
+            ensemble.api_token = SecretStr(str(token))
 
         by_description: dict[str, list[str]] = {}
         for agent, agent_config in ensemble.agents.items():

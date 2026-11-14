@@ -1,8 +1,9 @@
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 
 from rpi_camera_ensemble.config._mixin import ConfigMixin, StrictModel
+from rpi_camera_ensemble.config.token import resolve_api_token
 from rpi_camera_ensemble.naming import check_agent_name
 
 
@@ -12,6 +13,10 @@ class AgentConfig(ConfigMixin, StrictModel):
     Load from YAML with ``AgentConfig.from_yaml(path)`` or generate a template
     with ``rce-agent config --to-template agent.yaml``.
     The ``instance_name`` field must be unique across the ensemble (e.g. ``"rpi-01"``).
+
+    ``api_token`` (or ``$RCE_API_TOKEN``) is the bearer token the API requires on
+    commands, logs and config; without one the API is open and the agent warns at
+    start. It is shown masked by ``/agent/config``.
     """
 
     instance_name: str
@@ -26,6 +31,7 @@ class AgentConfig(ConfigMixin, StrictModel):
     # API server
     api_host: str = "0.0.0.0"
     api_port: int = Field(default=8876, ge=1024, le=65535)
+    api_token: SecretStr | None = None
 
     # Directories
     log_dir: Path = Path()  # Path("/home/pi/log")
@@ -43,3 +49,7 @@ class AgentConfig(ConfigMixin, StrictModel):
         if isinstance(v, str):
             return Path(v)
         return v
+
+    def resolved_api_token(self) -> str | None:
+        """``api_token``, else ``$RCE_API_TOKEN``; None leaves the API open."""
+        return resolve_api_token(self.api_token)

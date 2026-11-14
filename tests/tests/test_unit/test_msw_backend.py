@@ -185,6 +185,17 @@ def test_configure_rejects(ensemble_yaml, settings, units, match):
         RceBackend().configure(settings, units)
 
 
+def test_configure_error_does_not_echo_a_misspelt_token(tmp_path):
+    path = tmp_path / "e.yaml"
+    agents = {"cam_a": {"api_url": "pi-a:1", "camera_config": {}}}
+    path.write_text(
+        yaml.safe_dump({"agents": agents, "api_tokn": "example-secret-value"})
+    )
+    with pytest.raises(CameraConfigError, match="api_tokn") as exc:
+        RceBackend().configure({"config": str(path)}, [])
+    assert "example-secret-value" not in str(exc.value)
+
+
 def test_configure_needs_descriptions_without_units(tmp_path):
     path = tmp_path / "e.yaml"
     path.write_text(
@@ -228,6 +239,31 @@ def test_output_dir_is_default_data_dir(ensemble_yaml, tmp_path):
     FakeConductor.instances.clear()
     backend.preflight()
     assert FakeConductor.instances[0].config.data_dir == tmp_path
+
+
+def test_token_setting_reaches_the_conductor_but_no_file(ensemble_yaml, tmp_path):
+    backend = make_backend()
+    backend.configure({"config": ensemble_yaml, "token": "example-token"}, [])
+    backend.preflight()
+    ensemble = FakeConductor.instances[0].ensemble_config
+    assert ensemble.api_token.get_secret_value() == "example-token"
+    ensemble.initialize_session("sub", "acq")
+    ensemble.to_session_metadata_yaml(tmp_path / "s.yaml")
+    assert "example-token" not in (tmp_path / "s.yaml").read_text()
+
+
+def test_without_token_setting_the_conductor_uses_its_default(ensemble_yaml):
+    backend = make_backend()
+    backend.configure({"config": ensemble_yaml}, [])
+    backend.preflight()
+    assert FakeConductor.instances[0].ensemble_config.api_token is None
+
+
+def test_unauthorized_reply_maps_to_its_code():
+    from rpi_camera_ensemble.integrations.msw import _error_code
+
+    result = AgentResult(agent_name="a", success=False, status_code=401, error="x")
+    assert _error_code(result) == "unauthorized"
 
 
 # preflight, start, stop

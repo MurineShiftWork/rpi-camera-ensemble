@@ -24,6 +24,7 @@ from rpi_camera_ensemble.conductor.agent_client import AgentClient, agent_base_u
 from rpi_camera_ensemble.conductor.conductor import Conductor
 from rpi_camera_ensemble.conductor.models import (
     INCOMPATIBLE_AGENT,
+    UNAUTHORIZED,
     UNREACHABLE,
     WRONG_AGENT,
     AgentConnection,
@@ -81,9 +82,18 @@ def test_default_timeouts_exceed_the_agent_budgets():
 class _FakeAgent:
     """Minimal agent API; records the requests it sees."""
 
-    def __init__(self, status: int = 200, info: dict | None = None, delay: float = 0.0):
+    def __init__(
+        self,
+        status: int = 200,
+        info: dict | None = None,
+        token: str | None = None,
+        delay: float = 0.0,
+    ):
         self.status = status
         self.delay = delay  # seconds before every answer
+        # /agent/config answers 401 unless the request carries this token
+        self.token = token
+        self.auth_headers: list[str | None] = []
         # None answers /agent/info with 404, like agents before the endpoint
         self.info = (
             {"rce_version": "x", "api_schema_version": 1, "instance_name": "cam01"}
@@ -105,6 +115,12 @@ class _FakeAgent:
             return web.json_response({"lines": []})
         if request.path == "/api/v1/agent/info" and self.info:
             return web.json_response(self.info)
+        if request.path == "/api/v1/agent/config":
+            given = request.headers.get("Authorization")
+            self.auth_headers.append(given)
+            if self.token and given != f"Bearer {self.token}":
+                return web.json_response({"detail": "invalid token"}, status=401)
+            return web.json_response({"instance_name": "cam01"})
         if request.path != "/api/v1/agent/status":
             return web.json_response({"detail": "Not Found"}, status=404)
         return web.json_response({"instance_name": "cam01"}, status=self.status)
@@ -290,6 +306,37 @@ def test_setup_agents_bounds_a_slow_agent(make_conductor, monkeypatch):
         assert result.error_code == UNREACHABLE
         assert "within 1.1 s" in result.error
         assert set(conductor.agents) == {"cam02"}
+
+
+def test_setup_agents_sends_the_ensemble_token(make_conductor, monkeypatch):
+    monkeypatch.setenv("RCE_API_TOKEN", "env-token")
+    with _FakeAgent(token="example-token") as agent:
+        ensemble = _ensemble(f"127.0.0.1:{agent.port}")
+        ensemble.api_token = "example-token"
+        conductor = make_conductor(ensemble, enable_heartbeat=False)
+        assert conductor.setup_agents().ok
+        assert agent.auth_headers == ["Bearer example-token"]
+
+
+def test_setup_agents_falls_back_to_the_env_token(make_conductor, monkeypatch):
+    monkeypatch.setenv("RCE_API_TOKEN", "example-token")
+    with _FakeAgent(token="example-token") as agent:
+        conductor = make_conductor(
+            _ensemble(f"127.0.0.1:{agent.port}"), enable_heartbeat=False
+        )
+        assert conductor.setup_agents().ok
+
+
+def test_setup_agents_refuses_a_wrong_token(make_conductor, monkeypatch):
+    monkeypatch.delenv("RCE_API_TOKEN", raising=False)
+    with _FakeAgent(token="example-token") as agent:
+        conductor = make_conductor(
+            _ensemble(f"127.0.0.1:{agent.port}"), enable_heartbeat=False
+        )
+        results = conductor.setup_agents(raise_on_failure=False)
+        assert results["cam01"].error_code == UNAUTHORIZED
+        assert "RCE_API_TOKEN" in results["cam01"].error
+        assert conductor.agents == {}
 
 
 class _SlowAgent:

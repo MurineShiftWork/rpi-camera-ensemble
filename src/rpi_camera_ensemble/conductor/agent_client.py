@@ -30,8 +30,9 @@ class AgentClient:
     """Communication client for a single agent.
 
     ``connection.address`` is the agent's URL as in the ensemble config; the client
-    adds the ``/api/v1`` prefix itself. Timeouts are per request: ``init_timeout``
-    and ``stop_timeout`` for those commands, ``request_timeout`` for everything else.
+    adds the ``/api/v1`` prefix itself. ``token`` is sent as a bearer token.
+    Timeouts are per request: ``init_timeout`` and ``stop_timeout`` for those
+    commands, ``request_timeout`` for everything else.
     """
 
     def __init__(
@@ -41,8 +42,11 @@ class AgentClient:
         request_timeout: float = 15.0,
         init_timeout: float = 60.0,
         stop_timeout: float = 45.0,
+        token: str | None = None,
     ):
         self.connection = connection
+        # Sent on every request; agents without a token ignore it
+        self._headers = {"Authorization": f"Bearer {token}"} if token else {}
         self._session = session
         self._no_parent_session = session is None
         self.base_url = agent_base_url(connection.address)
@@ -80,7 +84,9 @@ class AgentClient:
     async def get_agent_status(self) -> dict[str, Any]:
         """Get agent system status; raises ``ClientResponseError`` on non-2xx."""
         url = f"{self.base_url}/agent/status"
-        async with self._session.get(url, timeout=self._request_timeout) as resp:
+        async with self._session.get(
+            url, headers=self._headers, timeout=self._request_timeout
+        ) as resp:
             resp.raise_for_status()
             data = await resp.json()
             self.connection.last_status = data
@@ -96,23 +102,32 @@ class AgentClient:
         endpoint).
         """
         url = f"{self.base_url}/agent/info"
-        async with self._session.get(url, timeout=self._request_timeout) as resp:
+        async with self._session.get(
+            url, headers=self._headers, timeout=self._request_timeout
+        ) as resp:
             resp.raise_for_status()
             data = await resp.json()
             self.connection.info = data
             return data
 
     async def get_agent_config(self) -> dict[str, Any]:
-        """Get agent configuration."""
+        """Get agent configuration; raises ``ClientResponseError`` on non-2xx (401
+        if the agent requires another token)."""
         url = f"{self.base_url}/agent/config"
-        async with self._session.get(url, timeout=self._request_timeout) as resp:
+        async with self._session.get(
+            url, headers=self._headers, timeout=self._request_timeout
+        ) as resp:
+            resp.raise_for_status()
             return await resp.json()
 
     async def get_agent_logs(self, limit: int = 100) -> dict[str, Any]:
         """Get the agent's last ``limit`` log lines."""
         url = f"{self.base_url}/agent/logs"
         async with self._session.get(
-            url, params={"limit": str(limit)}, timeout=self._request_timeout
+            url,
+            headers=self._headers,
+            params={"limit": str(limit)},
+            timeout=self._request_timeout,
         ) as resp:
             return await resp.json()
 
@@ -121,19 +136,25 @@ class AgentClient:
     async def get_acquisition_status(self) -> dict[str, Any]:
         """Get detailed acquisition status."""
         url = f"{self.base_url}/agent/acquisition/status"
-        async with self._session.get(url, timeout=self._request_timeout) as resp:
+        async with self._session.get(
+            url, headers=self._headers, timeout=self._request_timeout
+        ) as resp:
             return await resp.json()
 
     async def get_acquisition_uuid(self) -> dict[str, Any]:
         """Get current acquisition UUID."""
         url = f"{self.base_url}/agent/acquisition/uuid"
-        async with self._session.get(url, timeout=self._request_timeout) as resp:
+        async with self._session.get(
+            url, headers=self._headers, timeout=self._request_timeout
+        ) as resp:
             return await resp.json()
 
     async def get_acquisition_config(self) -> dict[str, Any]:
         """Get current acquisition configuration."""
         url = f"{self.base_url}/agent/acquisition/config"
-        async with self._session.get(url, timeout=self._request_timeout) as resp:
+        async with self._session.get(
+            url, headers=self._headers, timeout=self._request_timeout
+        ) as resp:
             return await resp.json()
 
     async def _command(
@@ -152,7 +173,7 @@ class AgentClient:
         name = self.connection.name
         try:
             async with self._session.post(
-                url, json=json, params=params, timeout=timeout
+                url, headers=self._headers, json=json, params=params, timeout=timeout
             ) as resp:
                 status = resp.status
                 try:

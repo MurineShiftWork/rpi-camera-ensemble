@@ -13,8 +13,9 @@ def create_api(
     summary: str = "API for managing RPi Camera Ensemble Agent",
     description: str = "",
     debug: bool = False,
+    api_token: str | None = None,
 ) -> FastAPI:
-    """"""
+    """Build the agent API; ``api_token`` (if set) is required by ``require_token``."""
     # logging
     logger_mp = logging.getLogger("python_multipart")
     logger_mp.setLevel(logging.WARNING)  # Reduce noise from python-multipart
@@ -42,4 +43,5 @@ def create_api(
     api_router.include_router(agent_acquisition_router)
     #
     app.include_router(api_router)
+    app.state.api_token = api_token
     return app

@@ -10,6 +10,8 @@ UNREACHABLE = "unreachable"
 INCOMPATIBLE_AGENT = "incompatible_agent"
 # The agent reports another instance_name than its ensemble entry names.
 WRONG_AGENT = "wrong_agent"
+# The agent requires an API token the conductor does not have or got wrong.
+UNAUTHORIZED = "unauthorized"
 
 
 class AgentConnection(BaseModel):

@@ -132,9 +132,10 @@ agents:
 of the `msw.camera` entry point group (contract from `msw-plugin-api`). It drives
 one ensemble as one camera group.
 
-- Settings: `config`, the ensemble YAML (required), and `data_dir`, where the
-  conductor saves each acquisition's ensemble and conductor YAML (optional). Any other
-  key is a configuration error.
+- Settings: `config`, the ensemble YAML (required), `data_dir`, where the
+  conductor saves each acquisition's ensemble and conductor YAML (optional), and
+  `token`, the agent API token (optional, else the ensemble `api_token`, else
+  `RCE_API_TOKEN`). Any other key is a configuration error.
 - Each unit is one agent, matched by `camera_config.description`; a unit's `hw_id`,
   if given, must be that agent's host. Agents not named by a unit are never
   contacted. Without units, every agent is used, named by its description.
@@ -146,6 +147,24 @@ one ensemble as one camera group.
   others record. `stop` sends one stop and returns the same results on later calls.
 - The videos stay on the Pis: `files` is empty and `extra` names the host and the
   acquisition path and UUID under the agent's data root.
+
+---
+
+## API token
+
+The agent requires a bearer token on every command and on `/agent/logs` and
+`/agent/config` when one is configured: `api_token` in `agent.yaml`, or the
+`RCE_API_TOKEN` environment variable (for example from a root-only environment file
+of the service). `/agent/status` and `/agent/info` stay open. An agent without a
+token accepts every request and logs a warning at start.
+
+The conductor sends the token from `api_token` in the ensemble YAML or from
+`RCE_API_TOKEN`; it is never written to the saved session YAML. `setup_agents`
+leaves out an agent that refuses the token (`error_code` `unauthorized`).
+
+```bash
+curl -H "Authorization: Bearer $RCE_API_TOKEN" http://cam01.local:8876/api/v1/agent/config
+```
 
 ---
 

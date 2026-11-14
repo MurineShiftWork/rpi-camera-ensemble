@@ -69,7 +69,7 @@ def test_timestamps_saved_once_and_not_at_shutdown(
 ):
     encoder_mod, _ = picamera_modules
     path = tmp_path / "x.ttl_out.npz"
-    enc = encoder_mod.TimestampH264Encoder(timestamp_save_path=path, max_frames=10)
+    enc = encoder_mod.TimestampH264Encoder(timestamp_save_path=path, chunk_frames=10)
     enc.save_timestamps()
     saved = path.stat().st_mtime_ns
     calls = []
@@ -78,7 +78,7 @@ def test_timestamps_saved_once_and_not_at_shutdown(
     assert not calls and path.stat().st_mtime_ns == saved
 
     other = encoder_mod.TimestampH264Encoder(
-        timestamp_save_path=tmp_path / "y.npz", max_frames=10
+        timestamp_save_path=tmp_path / "y.npz", chunk_frames=10
     )
     monkeypatch.setattr(sys, "is_finalizing", lambda: True)
     other.__del__()
@@ -98,7 +98,7 @@ def test_timestamps_saved_when_stop_recording_fails(picamera_modules, tmp_path):
     cam = impl.Picamera2Impl.__new__(impl.Picamera2Impl)
     cam.camera = DeadCamera()
     cam.encoder = encoder_mod.TimestampH264Encoder(
-        timestamp_save_path=tmp_path / "v.ttl_out.npz", max_frames=10
+        timestamp_save_path=tmp_path / "v.ttl_out.npz", chunk_frames=10
     )
     with pytest.raises(RuntimeError, match="camera thread died"):
         cam._stop_impl()
@@ -107,9 +107,48 @@ def test_timestamps_saved_when_stop_recording_fails(picamera_modules, tmp_path):
 
 def test_encoder_tracks_sticky_gaps(picamera_modules):
     encoder_mod, _ = picamera_modules
-    enc = encoder_mod.TimestampH264Encoder(framerate=200, max_frames=100)
+    enc = encoder_mod.TimestampH264Encoder(framerate=200, chunk_frames=100)
     ts = [0, 5_000_000, 10_000_000, 60_000_000, 65_000_000]  # one 50 ms gap
     for t in ts:
         enc._track_gap(t)
     assert enc.gaps == 1 and enc.frames_missed == 9
     assert enc.max_gap_ns == 50_000_000
+
+
+class FakeRequest:
+    def __init__(self, sensor_ts):
+        self.sensor_ts = sensor_ts
+
+    def get_metadata(self):
+        return {"SensorTimestamp": self.sensor_ts}
+
+
+def test_timestamp_buffer_grows_past_its_first_chunk(picamera_modules, tmp_path):
+    encoder_mod, _ = picamera_modules
+    enc = encoder_mod.TimestampH264Encoder(
+        timestamp_save_path=tmp_path / "g.npz", chunk_frames=4
+    )
+    for i in range(10):
+        enc._store_timestamp(FakeRequest(i * 5_000_000))
+    assert enc.frame_count == 10 and len(enc._chunks) == 3
+    enc.save_timestamps()
+    saved = np.load(tmp_path / "g.npz")
+    assert saved["sensor_ts"].tolist() == [i * 5_000_000 for i in range(10)]
+    assert (np.diff(saved["monotonic_ts"]) >= 0).all()
+
+
+def test_frames_counted_when_buffer_cannot_grow(picamera_modules, monkeypatch, caplog):
+    encoder_mod, _ = picamera_modules
+    enc = encoder_mod.TimestampH264Encoder(chunk_frames=2)
+
+    def no_memory(*args, **kwargs):
+        raise MemoryError
+
+    monkeypatch.setattr(encoder_mod.np, "full", no_memory)
+    for i in range(5):
+        enc._store_timestamp(FakeRequest(i))
+    assert enc.frame_count == 2 and enc.frames_not_stored == 3
+    assert enc.last_monotonic_ns is not None
+    assert "No memory for more frame timestamps" in caplog.text
+    assert enc.get_timestamps().shape == (2, 2)
+    assert "3 frames have no timestamp row" in caplog.text

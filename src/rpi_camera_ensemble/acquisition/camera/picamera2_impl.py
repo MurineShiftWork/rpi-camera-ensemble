@@ -321,10 +321,9 @@ class Picamera2Impl(BaseCamera):
         enc = self.encoder
         if not isinstance(enc, TimestampH264Encoder):
             return {}
-        n = enc.frame_count
         return {
-            "frames": n,
-            "last_ns": int(enc.timestamps[n - 1, 1]) if n else None,
+            "frames": enc.frame_count + enc.frames_not_stored,
+            "last_ns": enc.last_monotonic_ns,
             "max_gap_ms": round(enc.max_gap_ns / 1e6, 1),
             "gaps": enc.gaps,
             "frames_missed": enc.frames_missed,

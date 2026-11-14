@@ -16,6 +16,11 @@ except ImportError as _err:
 
 from rpi_camera_ensemble.config.camera.picamera2_impl import Picamera2VideoEncoder
 
+# Rows per timestamp chunk: 30 min at 200 fps, 5.8 MB. Chunks are appended as frames
+# arrive, so there is no frame limit; growing one array instead would copy every row
+# recorded so far inside the camera thread.
+CHUNK_FRAMES = 360_000
+
 
 class TimestampH264Encoder(H264Encoder):
     """Timestamp-capturing encoder based on H264Encoder"""
@@ -26,7 +31,7 @@ class TimestampH264Encoder(H264Encoder):
         pre_encode_callback: Callable | None = None,
         timestamp_save_path: str | Path | None = None,
         instance_name: str = "",
-        max_frames: int = 2_000_000,
+        chunk_frames: int = CHUNK_FRAMES,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -34,11 +39,13 @@ class TimestampH264Encoder(H264Encoder):
         self.pre_encode_callback: Callable | None = pre_encode_callback
         self.timestamp_save_path = timestamp_save_path
         self.instance_name = instance_name or "standalone"
-        assert isinstance(max_frames, int)
-        self.max_frames = max_frames
+        assert isinstance(chunk_frames, int) and chunk_frames > 0
+        self.chunk_frames = chunk_frames
 
         # vars
-        self.frame_count = 0
+        self.frame_count = 0  # frames with a stored timestamp row
+        self.frames_not_stored = 0  # only when a new chunk could not be allocated
+        self.last_monotonic_ns: int | None = None
         self._saved = False
         # Sticky gap statistics from sensor timestamps: a gap is a frame interval
         # longer than 1.5 nominal periods; frames missed estimates the dropped frames.
@@ -48,12 +55,14 @@ class TimestampH264Encoder(H264Encoder):
         self.gaps = 0
         self.frames_missed = 0
         self._last_sensor_ts: int | None = None
-        # Pre-allocate for 2 hours at 120Hz + 10% buffer
-        self.timestamps = np.zeros((self.max_frames, 2), dtype=np.int64)
-        self.timestamps.fill(-1)
         self.logger = logging.getLogger(
             f"{self.__class__.__name__}[{self.instance_name}]"
         )
+        # Rows (sensor_ts, monotonic_ts); the last chunk is filled up to _pos
+        self._chunks: list[np.ndarray] = []
+        self._pos = 0
+        if not self._add_chunk():
+            raise MemoryError("no memory for the frame timestamp buffer")
 
     # def set_callback(self, callback: Callable):
     #     """Set the pre-encode callback."""
@@ -75,15 +84,33 @@ class TimestampH264Encoder(H264Encoder):
         return super().encode(stream, request)
 
     def _store_timestamp(self, request):
-        """Helper method to store timestamps in numpy array."""
-        if self.frame_count < len(self.timestamps):
-            sensor_ts = request.get_metadata().get("SensorTimestamp", -1)
-            monotonic_ts = time.monotonic_ns()
+        """Store the frame's sensor and monotonic timestamps; never drops silently."""
+        sensor_ts = request.get_metadata().get("SensorTimestamp", -1)
+        monotonic_ts = time.monotonic_ns()
+        self.last_monotonic_ns = monotonic_ts
+        self._track_gap(sensor_ts)
 
-            self.timestamps[self.frame_count, 0] = sensor_ts
-            self.timestamps[self.frame_count, 1] = monotonic_ts
-            self.frame_count += 1
-            self._track_gap(sensor_ts)
+        if self._pos == self.chunk_frames and not self._add_chunk():
+            self.frames_not_stored += 1
+            return
+        self._chunks[-1][self._pos] = (sensor_ts, monotonic_ts)
+        self._pos += 1
+        self.frame_count += 1
+
+    def _add_chunk(self) -> bool:
+        """Append an empty chunk; False (logged once) when there is no memory."""
+        try:
+            chunk = np.full((self.chunk_frames, 2), -1, dtype=np.int64)
+        except MemoryError:
+            if not self.frames_not_stored:
+                self.logger.error(
+                    f"No memory for more frame timestamps after {self.frame_count} "
+                    "frames; later frames are counted but have no timestamp row"
+                )
+            return False
+        self._chunks.append(chunk)
+        self._pos = 0
+        return True
 
     def _track_gap(self, sensor_ts: int) -> None:
         """Update the sticky max gap, gap count and missed-frame estimate."""
@@ -96,9 +123,14 @@ class TimestampH264Encoder(H264Encoder):
             self.gaps += 1
             self.frames_missed += round(gap / self.period_ns) - 1
 
-    def get_timestamps(self):
-        """Return captured timestamps, trimmed to actual count."""
-        return self.timestamps[: self.frame_count, :]
+    def get_timestamps(self) -> np.ndarray:
+        """Return the captured timestamps, one row per stored frame."""
+        if self.frames_not_stored:
+            self.logger.error(
+                f"{self.frames_not_stored} frames have no timestamp row (out of memory)"
+            )
+        parts = [*self._chunks[:-1], self._chunks[-1][: self._pos]]
+        return np.concatenate(parts)
 
     def save_timestamps(self, path: str | None = None):
         """Save timestamps to numpy file."""

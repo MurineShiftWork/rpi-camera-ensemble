@@ -1,7 +1,16 @@
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar, cast
 from uuid import UUID
 
+from rpi_camera_ensemble.acquisition.process.models import (
+    ACQUISITION_FAILED,
+    INSUFFICIENT_STORAGE,
+    INVALID_REQUEST,
+    UUID_MISMATCH,
+    WRONG_STATE,
+    CommandReply,
+    failed_reply,
+)
 from rpi_camera_ensemble.config.acquisition import (
     AcquisitionConfigsResponse,
     AcquisitionStatusResponse,
@@ -18,6 +27,52 @@ from rpi_camera_ensemble.config.api_models import (
 
 if TYPE_CHECKING:
     from rpi_camera_ensemble.agent.agent import Agent
+
+AcquisitionResponse = (
+    AcquisitionInitResponse
+    | AcquisitionStartPreviewResponse
+    | AcquisitionStartRecordResponse
+    | AcquisitionStopResponse
+)
+
+# HTTP status for each `error_code` of a failed command. 409: the request does not
+# fit the current state or names another session; 422: invalid request; 503: camera,
+# hardware or acquisition process failure; 507: not enough storage.
+_STATUS_BY_ERROR_CODE = {
+    UUID_MISMATCH: 409,
+    WRONG_STATE: 409,
+    INVALID_REQUEST: 422,
+    ACQUISITION_FAILED: 503,
+    INSUFFICIENT_STORAGE: 507,
+}
+
+
+R = TypeVar("R", bound=AcquisitionResponse)
+
+
+class AcquisitionRequestError(Exception):
+    """An acquisition command failed; carries the reply body and its HTTP status.
+
+    The status comes from the failure's `error_code`, see `failure_status_code`.
+    """
+
+    def __init__(self, status_code: int, response: AcquisitionResponse) -> None:
+        super().__init__(response.error)
+        self.status_code = status_code
+        self.response = response
+
+
+def failure_status_code(error_code: str | None) -> int:
+    """HTTP status for a failed command's `error_code`; unknown or missing is 503."""
+    return _STATUS_BY_ERROR_CODE.get(error_code or "", 503)
+
+
+def _checked(response_type: type[R], reply: CommandReply) -> R:
+    """The response for a successful reply; raise ``AcquisitionRequestError`` else."""
+    response = cast(R, response_type(success=reply["success"], error=reply["error"]))
+    if reply["success"]:
+        return response
+    raise AcquisitionRequestError(failure_status_code(reply["error_code"]), response)
 
 
 class AgentAPIInterface:
@@ -79,8 +134,9 @@ class AgentAPIInterface:
         if not self.agent.has_sufficient_disk_space(
             acquisition_request=acquisition_request
         ):
-            return AcquisitionInitResponse(
-                success=False, error="Insufficient disk space"
+            return _checked(
+                AcquisitionInitResponse,
+                failed_reply("Insufficient disk space", INSUFFICIENT_STORAGE),
             )
 
         # Create acquisition paths
@@ -91,24 +147,47 @@ class AgentAPIInterface:
         )
 
         # Create acquisition process (opens camera, ...)
-        success, error = self.agent.acquisition_process_mgr.create_process(
+        reply = mgr.create_process(
             acquisition_request=acquisition_request, acquisition_paths=acquisition_paths
         )
-        return AcquisitionInitResponse(success=success, error=error)
+        return _checked(AcquisitionInitResponse, reply)
 
     def acquisition_start_preview(self) -> AcquisitionStartPreviewResponse:
         """Start preview"""
-        success, error = self.agent.acquisition_process_mgr.start_preview()
-        return AcquisitionStartPreviewResponse(success=success, error=error)
+        reply = self.agent.acquisition_process_mgr.start_preview()
+        return _checked(AcquisitionStartPreviewResponse, reply)
 
     def acquisition_start_record(self) -> AcquisitionStartRecordResponse:
         """Start recording"""
-        success, error = self.agent.acquisition_process_mgr.start_recording()
-        return AcquisitionStartRecordResponse(success=success, error=error)
+        reply = self.agent.acquisition_process_mgr.start_recording()
+        return _checked(AcquisitionStartRecordResponse, reply)
 
     def acquisition_stop(self, acquisition_uuid: str | UUID) -> AcquisitionStopResponse:
-        """Stop recording and acquisition process"""
-        success, error = self.agent.acquisition_process_mgr.stop_acquisition(
-            acquisition_uuid=acquisition_uuid
-        )
-        return AcquisitionStopResponse(success=success, error=error)
+        """Stop recording and acquisition process.
+
+        The UUID is checked against the running acquisition before the stop is sent,
+        so a stale or wrong UUID is refused (409) and leaves the acquisition running.
+        """
+        try:
+            requested = UUID(str(acquisition_uuid))
+        except ValueError:
+            return _checked(
+                AcquisitionStopResponse,
+                failed_reply(
+                    f"invalid acquisition_uuid {str(acquisition_uuid)!r}",
+                    INVALID_REQUEST,
+                ),
+            )
+        mgr = self.agent.acquisition_process_mgr
+        current = mgr.get_acquisition_uuid()
+        if current is not None and str(current) != str(requested):
+            return _checked(
+                AcquisitionStopResponse,
+                failed_reply(
+                    f"acquisition_uuid mismatch: running {current}, "
+                    f"stop requested for {requested}",
+                    UUID_MISMATCH,
+                ),
+            )
+        reply = mgr.stop_acquisition_reply(acquisition_uuid=requested)
+        return _checked(AcquisitionStopResponse, reply)

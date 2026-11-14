@@ -7,7 +7,7 @@ from uuid import UUID
 import aiohttp
 
 from rpi_camera_ensemble import API_PREFIX
-from rpi_camera_ensemble.conductor.models import AgentConnection
+from rpi_camera_ensemble.conductor.models import AgentConnection, AgentResult
 
 
 def agent_base_url(address: str) -> str:
@@ -123,44 +123,79 @@ class AgentClient:
         async with self._session.get(url, timeout=self._request_timeout) as resp:
             return await resp.json()
 
-    async def initialize_acquisition(self, acquisition_request: dict[str, Any]) -> bool:
+    async def _command(
+        self,
+        url: str,
+        timeout: aiohttp.ClientTimeout,
+        json: Any = None,
+        params: dict[str, str] | None = None,
+    ) -> AgentResult:
+        """POST an acquisition command and read the agent's reply.
+
+        Success needs a 2xx status and ``success: true`` in the body: agents before
+        the status codes were introduced answer failures with 200 and
+        ``success: false``.
+        """
+        name = self.connection.name
+        try:
+            async with self._session.post(
+                url, json=json, params=params, timeout=timeout
+            ) as resp:
+                status = resp.status
+                try:
+                    body = await resp.json(content_type=None)
+                except (aiohttp.ContentTypeError, ValueError):
+                    body = None
+        except (TimeoutError, aiohttp.ClientError) as e:
+            return AgentResult(
+                agent_name=name, success=False, error=f"{type(e).__name__}: {e}"
+            )
+
+        if not isinstance(body, dict):
+            body = None
+        reply = body or {}
+        success = 200 <= status < 300 and reply.get("success") is True
+        error = reply.get("error") or reply.get("detail")
+        if not success and not error:
+            error = f"HTTP {status}"
+        return AgentResult(
+            agent_name=name,
+            success=success,
+            status_code=status,
+            error=None if error is None else str(error),
+            body=body,
+        )
+
+    async def initialize_acquisition(
+        self, acquisition_request: dict[str, Any]
+    ) -> AgentResult:
         """Initialize acquisition settings without starting recording."""
         url = f"{self.base_url}/agent/acquisition/init"
-        async with self._session.post(
-            url, json=acquisition_request, timeout=self._init_timeout
-        ) as resp:
-            return resp.status == 200
+        return await self._command(url, self._init_timeout, json=acquisition_request)
 
-    async def start_preview(self) -> bool:
+    async def start_preview(self) -> AgentResult:
         """Start camera preview."""
-        url = f"{self.base_url}/agent/acquisition/preview"
-        async with self._session.post(url, timeout=self._request_timeout) as resp:
-            return resp.status == 200
+        return await self._command(
+            f"{self.base_url}/agent/acquisition/preview", self._request_timeout
+        )
 
-    async def start_recording(self) -> bool:
+    async def start_recording(self) -> AgentResult:
         """Start video recording."""
-        url = f"{self.base_url}/agent/acquisition/record"
-        async with self._session.post(url, timeout=self._request_timeout) as resp:
-            return resp.status == 200
+        return await self._command(
+            f"{self.base_url}/agent/acquisition/record", self._request_timeout
+        )
 
-    # async def stop(self) -> bool:  # FIXME: missing acquisition_uuid ?
-    #     """Unified stop - stops recording, preview, and cleans up acquisition."""
-    #     url = f"{self.base_url}/agent/acquisition/stop"
-    #     async with self._session.post(url) as resp:
-    #         return resp.status == 200
-    async def stop(self, acquisition_uuid: UUID | str | None = None) -> bool:
-        """Unified stop - stops recording, preview, and cleans up acquisition."""
-        url = f"{self.base_url}/agent/acquisition/stop"
+    async def stop(self, acquisition_uuid: UUID | str | None = None) -> AgentResult:
+        """Stop recording and preview and end the acquisition process.
 
-        # Add acquisition_uuid as query param or in body if needed
+        The agent refuses (409) a UUID that is not the running acquisition's.
+        """
         params = {}
         if acquisition_uuid:
             params["acquisition_uuid"] = str(acquisition_uuid)
-
-        async with self._session.post(
-            url, params=params, timeout=self._stop_timeout
-        ) as resp:
-            return resp.status == 200
+        return await self._command(
+            f"{self.base_url}/agent/acquisition/stop", self._stop_timeout, params=params
+        )
 
     # async def reset(self) -> bool:
     #     """Force reset agent - stops any acquisition without UUID requirement."""

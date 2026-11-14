@@ -51,8 +51,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      # The agent extra lets the agent and signal handling tests run
       - name: Install dependencies
-        run: uv sync --extra dev
+        run: uv sync --extra agent --extra dev
 
       - name: Run tests
         run: uv run pytest

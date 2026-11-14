@@ -6,6 +6,7 @@ from pathlib import Path
 
 from rpi_camera_ensemble.cli.conductor.parser import create_cli_parser
 from rpi_camera_ensemble.conductor.conductor import Conductor
+from rpi_camera_ensemble.conductor.models import EnsembleError
 from rpi_camera_ensemble.config.conductor import ConductorConfig
 
 _ENSEMBLE_TEMPLATE = """\
@@ -24,7 +25,8 @@ agents:
 """
 
 
-def _run(args) -> None:
+def _run(args) -> int:
+    """Run one acquisition; returns the exit code (1 if any agent failed)."""
     from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
 
     log = logging.getLogger("rce-conductor")
@@ -50,6 +52,7 @@ def _run(args) -> None:
     signal.signal(signal.SIGINT, _signal_handler)
     signal.signal(signal.SIGTERM, _signal_handler)
 
+    failed = False
     try:
         conductor.start()
         conductor.setup_agents()
@@ -75,11 +78,21 @@ def _run(args) -> None:
             while not shutdown:
                 time.sleep(0.5)
 
+    except EnsembleError as e:
+        log.error(str(e))
+        failed = True
+
     finally:
-        log.info("Stopping acquisition.")
-        conductor.stop_acquisition()
+        # Stop here to report the result; conductor.stop() then skips its own stop
+        if conductor.agents and conductor.stop_pending:
+            log.info("Stopping acquisition.")
+            results = conductor.stop_acquisition(raise_on_failure=False)
+            if results.failed and not failed:
+                log.error(str(EnsembleError("stop_acquisition", results)))
+                failed = True
         conductor.stop()
-        log.info("Done.")
+        log.info("Done." if not failed else "Done, with failures.")
+    return 1 if failed else 0
 
 
 def _config(args) -> None:
@@ -109,7 +122,7 @@ def rce_conductor_cli() -> None:
     args = parser.parse_args()
 
     if args.command == "run":
-        _run(args)
+        sys.exit(_run(args))
     elif args.command == "config":
         _config(args)
     else:

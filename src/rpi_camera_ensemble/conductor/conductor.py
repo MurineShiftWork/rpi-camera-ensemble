@@ -1,6 +1,7 @@
 import asyncio
 import threading
 import time
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -10,7 +11,13 @@ import aiohttp
 
 from rpi_camera_ensemble import FORMAT_DATETIME_FOR_FILENAME
 from rpi_camera_ensemble.conductor.agent_client import AgentClient
-from rpi_camera_ensemble.conductor.models import AgentConnection, AgentStatusResponse
+from rpi_camera_ensemble.conductor.models import (
+    AgentConnection,
+    AgentResult,
+    AgentStatusResponse,
+    EnsembleError,
+    EnsembleResult,
+)
 from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
 from rpi_camera_ensemble.config.conductor import ConductorConfig
 from rpi_camera_ensemble.utils.log import setup_logging_to_files
@@ -26,6 +33,13 @@ class Conductor:
     Runs a background asyncio event loop in a daemon thread and dispatches
     HTTP commands concurrently to all registered agents. Intended to run on
     the acquisition machine, not on the Raspberry Pis.
+
+    The acquisition commands (``initialize_acquisition``, ``start_preview``,
+    ``start_recording``, ``stop_acquisition``) return an ``EnsembleResult`` with one
+    ``AgentResult`` per agent. By default they raise ``EnsembleError`` (carrying those
+    results) when the command failed on any agent; with ``raise_on_failure=False``
+    they return the results and the caller decides whether to go on without the
+    failed agents (``results.failed`` names them).
 
     Use as a context manager to ensure clean shutdown, or call
     ``start()`` / ``stop()`` explicitly.
@@ -50,6 +64,8 @@ class Conductor:
         # Sessions that started recording or saw a stop attempt; init never reuses
         # them, so each recording has its own UUID
         self._closed_session_uuids: set[UUID] = set()
+        # Session the last stop was sent for; `stop()` does not stop it again
+        self._stop_sent_for: UUID | None = None
         # Start of the current recording; the recording limit counts from here
         self._recording_started_at: datetime | None = None
         self._lock = threading.Lock()
@@ -248,11 +264,12 @@ class Conductor:
         if self._shutdown_event and self._loop:
             self._loop.call_soon_threadsafe(self._shutdown_event.set)
 
-        # Stop all agents first
-        try:
-            self.stop_acquisition()
-        except Exception as e:
-            self._logger.error(f"Error stopping agents: {e}")
+        # Stop all agents first, unless the session was already stopped
+        if self.agents and self.stop_pending:
+            try:
+                self.stop_acquisition(raise_on_failure=False)
+            except Exception as e:
+                self._logger.error(f"Error stopping agents: {e}")
 
         # Cancel background tasks
         if self._background_tasks and self._loop:
@@ -332,7 +349,57 @@ class Conductor:
         future = asyncio.run_coroutine_threadsafe(gather(), self._loop)
         return future.result(timeout=timeout + _FAN_OUT_MARGIN_S)
 
+    def _run_command(
+        self,
+        operation: str,
+        call: Callable[[AgentClient], Awaitable[AgentResult]],
+        timeout: float,
+        raise_on_failure: bool,
+    ) -> EnsembleResult:
+        """Run one acquisition command on every agent concurrently.
+
+        An exception from an agent's call becomes a failed ``AgentResult`` for that
+        agent, so every agent always has a result.
+        """
+
+        async def gather() -> list[Any]:
+            return await asyncio.gather(
+                *(call(agent) for agent in self.agents.values()),
+                return_exceptions=True,
+            )
+
+        assert self._loop is not None
+        future = asyncio.run_coroutine_threadsafe(gather(), self._loop)
+        raw = future.result(timeout=timeout + _FAN_OUT_MARGIN_S)
+
+        results = EnsembleResult()
+        for name, result in zip(self.agents, raw, strict=True):
+            if isinstance(result, AgentResult):
+                results[name] = result
+            else:
+                error = (
+                    f"{type(result).__name__}: {result}"
+                    if isinstance(result, BaseException)
+                    else f"unexpected result {result!r}"
+                )
+                results[name] = AgentResult(agent_name=name, success=False, error=error)
+
+        if results.failed:
+            failure = EnsembleError(operation, results)
+            self._logger.error(str(failure))
+            if raise_on_failure:
+                raise failure
+        else:
+            self._logger.info(f"{operation} succeeded on {len(results)} agents")
+        return results
+
     # Coordinated operations (operate on all agents by default)
+
+    @property
+    def stop_pending(self) -> bool:
+        """True if a session was initialized and no stop was sent for it yet."""
+        session = self.ensemble_config.session if self.ensemble_config else None
+        return session is not None and session.acquisition_uuid != self._stop_sent_for
 
     def _close_session(self) -> None:
         """Stop the current session from being reused by a later init."""
@@ -341,22 +408,26 @@ class Conductor:
             self._closed_session_uuids.add(session.acquisition_uuid)
 
     def initialize_acquisition(
-        self, acquisition_path: str | Path, acquisition_name: str
-    ) -> dict[str, bool]:
+        self,
+        acquisition_path: str | Path,
+        acquisition_name: str,
+        raise_on_failure: bool = True,
+    ) -> EnsembleResult:
         """Send per-agent acquisition config to all agents without starting recording.
 
         Reuses the current session if it is still init-only (no recording started,
         no stop attempted) and has the same path and name, so a retry after a
         partial init keeps one UUID; otherwise generates a fresh session (UUID and
-        start time). Saves YAML configs to ``data_dir``
-        if configured, and POSTs the per-agent request to each agent's init endpoint.
+        start time). Saves YAML configs to ``data_dir`` if configured, and POSTs the
+        per-agent request to each agent's init endpoint.
 
         Args:
             acquisition_path: Relative subdirectory for output files on each agent.
             acquisition_name: Base name for all output files in this session.
+            raise_on_failure: Raise ``EnsembleError`` if any agent failed.
 
         Returns:
-            Mapping of agent name to ``True`` on success, ``False`` on failure.
+            Per-agent results.
         """
         if not self.ensemble_config:
             raise ValueError("No ensemble config loaded")
@@ -392,49 +463,48 @@ class Conductor:
             )
             self._logger.info(f"Configs saved to {acq_dir}")
 
-        # Get agent-specific requests and execute concurrently
-        async def init_all():
-            tasks = []
-            for _, agent in self.agents.items():
-                acquisition_request = self.ensemble_config.get_agent_request(
-                    agent.connection.name
-                )
-                tasks.append(
-                    agent.initialize_acquisition(acquisition_request.to_dict())
-                )
+        ensemble_config = self.ensemble_config
 
-            results = await asyncio.gather(*tasks, return_exceptions=True)
+        async def init_agent(agent: AgentClient) -> AgentResult:
+            request = ensemble_config.get_agent_request(agent.connection.name)
+            return await agent.initialize_acquisition(request.to_dict())
 
-            output = {}
-            for (_, agent), result in zip(self.agents.items(), results, strict=False):
-                output[agent.connection.name] = (
-                    result if not isinstance(result, Exception) else False
-                )
+        return self._run_command(
+            "initialize_acquisition",
+            init_agent,
+            self.config.init_timeout,
+            raise_on_failure,
+        )
 
-            return output
-
-        assert self._loop is not None
-        future = asyncio.run_coroutine_threadsafe(init_all(), self._loop)
-        return future.result(timeout=self.config.init_timeout + _FAN_OUT_MARGIN_S)
-
-    def start_preview(self) -> dict[str, bool]:
+    def start_preview(self, raise_on_failure: bool = True) -> EnsembleResult:
         """Start camera preview on all agents (allows auto-exposure to settle)."""
-        return self._execute_concurrent("start_preview")
+        return self._run_command(
+            "start_preview",
+            lambda agent: agent.start_preview(),
+            self.config.request_timeout,
+            raise_on_failure,
+        )
 
-    def start_recording(self) -> dict[str, bool]:
+    def start_recording(self, raise_on_failure: bool = True) -> EnsembleResult:
         """Begin video recording and TTL emission on all agents concurrently.
 
         Closes the session for reuse and starts the recording limit timer.
         """
         self._close_session()
         self._recording_started_at = datetime.now()
-        return self._execute_concurrent("start_recording")
+        return self._run_command(
+            "start_recording",
+            lambda agent: agent.start_recording(),
+            self.config.request_timeout,
+            raise_on_failure,
+        )
 
-    def stop_acquisition(self) -> dict[str, bool]:
+    def stop_acquisition(self, raise_on_failure: bool = True) -> EnsembleResult:
         """Stop recording and preview on all agents; passes the session UUID as a guard.
 
         Returns:
-            Mapping of agent name to ``True`` on clean stop, ``False`` otherwise.
+            Per-agent results; an agent whose acquisition has another UUID refuses
+            the stop (HTTP 409) and keeps recording.
         """
         # Get acquisition UUID from session if available
         acquisition_uuid = None
@@ -446,12 +516,14 @@ class Conductor:
         # A stop attempt ends the session, whatever the agents answer
         self._close_session()
         self._recording_started_at = None
+        self._stop_sent_for = acquisition_uuid
 
         # Pass the UUID to all agents
-        return self._execute_concurrent(
-            "stop",
-            acquisition_uuid=acquisition_uuid,
-            _timeout=self.config.stop_timeout,
+        return self._run_command(
+            "stop_acquisition",
+            lambda agent: agent.stop(acquisition_uuid=acquisition_uuid),
+            self.config.stop_timeout,
+            raise_on_failure,
         )
 
     # Monitoring
@@ -547,6 +619,7 @@ class Conductor:
                         acquisition_uuid = getattr(session, "acquisition_uuid", None)
                         self._close_session()
                         self._recording_started_at = None
+                        self._stop_sent_for = acquisition_uuid
                         await asyncio.gather(
                             *[
                                 agent.stop(acquisition_uuid=acquisition_uuid)

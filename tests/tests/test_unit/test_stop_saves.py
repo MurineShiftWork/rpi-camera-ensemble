@@ -12,7 +12,11 @@ import pytest
 from rpi_camera_ensemble.acquisition.acquisition import Acquisition, UUIDMismatchError
 from rpi_camera_ensemble.acquisition.process import manager as manager_mod
 from rpi_camera_ensemble.acquisition.process.manager import AcquisitionProcessManager
-from rpi_camera_ensemble.acquisition.process.models import UUID_MISMATCH
+from rpi_camera_ensemble.acquisition.process.models import (
+    ACQUISITION_FAILED,
+    INVALID_REQUEST,
+    UUID_MISMATCH,
+)
 from rpi_camera_ensemble.acquisition.process.process import AcquisitionProcess
 from rpi_camera_ensemble.config.camera.camera import CameraStatus
 from rpi_camera_ensemble.utils.atomic import atomic_open, atomic_savez
@@ -85,10 +89,16 @@ def test_wrong_uuid_raises_and_saves_nothing(tmp_path):
     assert acq.camera.is_recording and saved(tmp_path) == []
 
 
-@pytest.mark.parametrize("status", [CameraStatus.ERROR, CameraStatus.INITIALIZED])
-def test_stop_when_not_recording_still_saves_ttl(tmp_path, status):
+@pytest.mark.parametrize(
+    ("status", "ok"),
+    [
+        (CameraStatus.ERROR, False),
+        (CameraStatus.INITIALIZED, True),  # init, then stop without a preview
+    ],
+)
+def test_stop_when_not_recording_still_saves_ttl(tmp_path, status, ok):
     acq = make_acquisition(tmp_path, status)
-    assert acq.stop(acq.session.acquisition_uuid) is False
+    assert acq.stop(acq.session.acquisition_uuid) is ok
     assert saved(tmp_path) == ["s.emitter.npz", "s.ttl_in.npz"]
     assert not acq.ttl_receiver.recording
 
@@ -144,8 +154,24 @@ def test_child_exits_after_stop_from_error(tmp_path):
     proc = make_process(acq)
     proc.handle_stop(acquisition_uuid=str(acq.session.acquisition_uuid))
     reply = proc.response_queue.get_nowait()
-    assert reply["success"] is False and "error_code" not in reply
+    assert reply["success"] is False and reply["error_code"] == ACQUISITION_FAILED
     assert proc.stop_signal.flag  # session over: the process exits and frees the camera
+
+
+def test_child_stop_from_initialized_succeeds_and_exits(tmp_path):
+    acq = make_acquisition(tmp_path, CameraStatus.INITIALIZED)
+    proc = make_process(acq)
+    proc.handle_stop(acquisition_uuid=str(acq.session.acquisition_uuid))
+    assert proc.response_queue.get_nowait() == {"success": True, "error": None}
+    assert proc.stop_signal.flag
+    assert saved(tmp_path) == ["s.emitter.npz", "s.ttl_in.npz"]
+
+
+def test_child_stop_without_uuid_is_an_invalid_request(tmp_path):
+    proc = make_process(make_acquisition(tmp_path))
+    proc.handle_stop()
+    reply = proc.response_queue.get_nowait()
+    assert reply["error_code"] == INVALID_REQUEST and not proc.stop_signal.flag
 
 
 # Manager
@@ -202,11 +228,14 @@ def test_manager_keeps_process_on_uuid_mismatch():
 def test_manager_destroys_after_stop_or_timeout(reply):
     proc = FakeProcess()
     mgr = manager_with(proc, reply)
-    ok, error = mgr.stop_acquisition("uuid")
-    assert ok is (reply is not None) and mgr._process is None
+    result = mgr.stop_acquisition_reply("uuid")
+    assert result["success"] is (reply is not None) and mgr._process is None
     assert ("join", manager_mod.DESTROY_TIMEOUT_S) in proc.calls
     if reply is None:
-        assert "no reply to 'stop'" in error
+        assert "no reply to 'stop'" in result["error"]
+        assert result["error_code"] == ACQUISITION_FAILED
+    else:
+        assert result["error_code"] is None
 
 
 def test_destroy_escalates_to_kill():
@@ -223,6 +252,7 @@ def test_destroy_escalates_to_kill():
 def test_destroy_keeps_and_reports_unkillable_child():
     proc = FakeProcess(exits_on="never")
     mgr = manager_with(proc, {"success": True, "error": None})
-    ok, error = mgr.stop_acquisition("uuid")
-    assert not ok and "4242" in error
+    result = mgr.stop_acquisition_reply("uuid")
+    assert not result["success"] and "4242" in result["error"]
+    assert result["error_code"] == ACQUISITION_FAILED
     assert mgr._process is proc  # still registered: no second process on the camera

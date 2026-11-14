@@ -54,18 +54,49 @@ A typical recording session follows four steps:
    leaves its acquisition as it is, while an init with another UUID is refused.
 
 4. **`Conductor.start_recording()`** - signals every agent to begin video capture and
-   TTL emission simultaneously. Returns a dict mapping agent name to success status.
+   TTL emission simultaneously.
    The `max_recording_duration_sec` limit counts from here, once per recording
    (preview time does not count); when it is exceeded the conductor stops all agents.
 
 To end a session call **`Conductor.stop_acquisition()`**, which sends the session UUID
-to every agent as a guard against stale stop requests. `Conductor.stop()` (or
-`__exit__`) then cancels background tasks, closes the shared HTTP session, and joins
+to every agent as a guard against stale stop requests. A stop right after init (no
+preview or recording) is a success: the acquisition process saves its TTL files and
+exits. `Conductor.stop()` (or `__exit__`) stops the session only if no stop was sent
+for it yet, then cancels background tasks, closes the shared HTTP session, and joins
 the background thread.
 
 The `start_preview()` method is available between `initialize_acquisition` and
 `start_recording` to let the camera auto-exposure algorithm settle before recording
 begins.
+
+## Failures
+
+The agent answers a failed acquisition command with a non-2xx status and the same body
+as a success, `{"success": false, "error": "..."}`. Every failure inside the agent
+carries an `error_code` (from the acquisition process or its manager), and the status
+is chosen from that code alone, so rewording an error message never changes it:
+
+| Status | `error_code` | Meaning |
+|---|---|---|
+| 409 | `wrong_state`, `uuid_mismatch` | Wrong state (no acquisition, one already running) or `acquisition_uuid` mismatch |
+| 422 | `invalid_request` | Invalid request or acquisition config |
+| 503 | `acquisition_failed` | Camera or hardware failure, or the acquisition process died or is not responding |
+| 507 | `insufficient_storage` | Not enough storage for `max_recording_duration_sec` |
+
+A stop whose UUID is not the running acquisition's is refused with 409 before it
+reaches the acquisition, which keeps recording.
+
+`AgentClient` reads the reply into an `AgentResult` (`success`, `status_code`,
+`error`; `status_code` is None when the agent could not be reached). A command counts
+as successful only with a 2xx status and `success: true`, so an older agent that
+answers failures with 200 is still reported as failed.
+
+`initialize_acquisition`, `start_preview`, `start_recording` and `stop_acquisition`
+return an `EnsembleResult`, a dict of `AgentResult` by agent name with `failed`,
+`succeeded` and `ok`. If any agent failed they raise `EnsembleError`, whose `results`
+and `failed` name every agent's outcome. Pass `raise_on_failure=False` to get the
+results instead and decide whether to continue without the failed agents. The
+`rce-conductor run` command exits with status 1 when any agent failed.
 
 ## TTL sync backends
 

@@ -13,7 +13,7 @@ Runs a **Conductor** on the acquisition machine that controls one or more **Agen
 - **Multi-camera orchestration**: start/stop all cameras with a single call; UUID-guarded sessions prevent accidental stops
 - **TTL synchronization**: per-frame GPIO pulses (emitter) and edge-detection timestamps (receiver) via `lgpio` (RPi 4 + RPi 5) or legacy `pigpio`
 - **PiCamera2 backend**: uses the modern `libcamera` stack; preview and recording states
-- **REST API on each agent**: `GET /status`, `POST /agent/acquisition/init`, `POST /agent/acquisition/record`, `POST /agent/acquisition/stop`
+- **REST API on each agent** under `/api/v1`: `GET /agent/status`, `POST /agent/acquisition/init`, `/preview`, `/record`, `/stop`; a failed command answers 409 (wrong state or UUID), 422 (invalid config), 503 (camera or process failure) or 507 (storage) with `{"success": false, "error": ...}`
 - **Heartbeat monitoring**: one background health check per agent, started by `setup_agents()`, with configurable interval
 - **Disk space check**: pre-acquisition guard based on estimated bitrate and free space
 - **CLI**: `rce-agent run/config` entrypoints for systemd or docker-compose deployment

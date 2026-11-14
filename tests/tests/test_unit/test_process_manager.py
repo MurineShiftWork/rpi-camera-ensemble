@@ -1,6 +1,10 @@
 """The manager reports a dead or silent acquisition process instead of success."""
 
 from rpi_camera_ensemble.acquisition.process.manager import AcquisitionProcessManager
+from rpi_camera_ensemble.acquisition.process.models import (
+    ACQUISITION_FAILED,
+    WRONG_STATE,
+)
 
 
 class DeadProcess:
@@ -29,8 +33,9 @@ def test_dead_process_reported_in_status_and_stop():
     status = mgr.get_status()
     assert status.running is False
     assert "exit code -9" in status.response_error
-    ok, error = mgr.start_recording()
-    assert not ok and "exit code -9" in error
+    reply = mgr.start_recording()
+    assert not reply["success"] and "exit code -9" in reply["error"]
+    assert reply["error_code"] == ACQUISITION_FAILED
     ok, error = mgr.stop_acquisition("some-uuid")
     assert not ok and "exited unexpectedly" in error
     assert mgr._process is None  # cleaned up
@@ -85,10 +90,10 @@ def test_init_with_the_live_uuid_keeps_the_acquisition():
     mgr._acquisition_uuid = "11111111-1111-1111-1111-111111111111"
     mgr._initialized = True
 
-    ok, error = mgr.create_process(
+    reply = mgr.create_process(
         _request("11111111-1111-1111-1111-111111111111"), acquisition_paths=None
     )
-    assert (ok, error) == (True, None)
+    assert reply["success"] and reply["error_code"] is None
     assert mgr._process is process
 
 
@@ -98,10 +103,11 @@ def test_init_with_another_uuid_is_refused():
     mgr._acquisition_uuid = "11111111-1111-1111-1111-111111111111"
     mgr._initialized = True
 
-    ok, error = mgr.create_process(
+    reply = mgr.create_process(
         _request("22222222-2222-2222-2222-222222222222"), acquisition_paths=None
     )
-    assert not ok and "already exists" in error
+    assert not reply["success"] and "already exists" in reply["error"]
+    assert reply["error_code"] == WRONG_STATE
     assert mgr._process is process
 
 
@@ -110,10 +116,10 @@ def test_init_with_the_uuid_of_an_init_in_progress_is_refused():
     mgr._acquisition_uuid = "11111111-1111-1111-1111-111111111111"
     mgr._initialized = False
 
-    ok, _ = mgr.create_process(
+    reply = mgr.create_process(
         _request("11111111-1111-1111-1111-111111111111"), acquisition_paths=None
     )
-    assert not ok
+    assert not reply["success"] and reply["error_code"] == WRONG_STATE
 
 
 def test_repeated_init_skips_disk_check_and_paths():

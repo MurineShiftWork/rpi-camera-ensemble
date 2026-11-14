@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -21,6 +21,33 @@ class AcquisitionCommand(BaseModel):
     timestamp: datetime = Field(default_factory=datetime.now)
 
 
-# `error_code` values in the acquisition process's command replies, for callers that
-# must tell one failure from another (e.g. to choose an HTTP status).
+# `error_code` values of failed command replies, from the acquisition process and
+# the process manager. Callers choose their reaction (e.g. the HTTP status) from the
+# code, never from the error text.
+# The stop names another session's UUID; the acquisition keeps running.
 UUID_MISMATCH = "uuid_mismatch"
+# The command does not fit the current state (no process, one exists already, not
+# initialized).
+WRONG_STATE = "wrong_state"
+# The request itself is invalid (e.g. a stop without its acquisition UUID).
+INVALID_REQUEST = "invalid_request"
+# The camera, hardware or acquisition process failed, died or did not reply.
+ACQUISITION_FAILED = "acquisition_failed"
+# Not enough free storage for the requested recording.
+INSUFFICIENT_STORAGE = "insufficient_storage"
+
+
+class CommandReply(TypedDict):
+    """Outcome of a manager command; `error_code` is set on every failure."""
+
+    success: bool
+    error: str | None
+    error_code: str | None
+
+
+def ok_reply() -> CommandReply:
+    return {"success": True, "error": None, "error_code": None}
+
+
+def failed_reply(error: str | None, error_code: str) -> CommandReply:
+    return {"success": False, "error": error, "error_code": error_code}

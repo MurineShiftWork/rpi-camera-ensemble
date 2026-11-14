@@ -16,7 +16,7 @@ from rpi_camera_ensemble.config.acquisition import (
     AcquisitionSettings,
     AcquisitionStatusResponse,
 )
-from rpi_camera_ensemble.config.camera.camera import CameraConfig
+from rpi_camera_ensemble.config.camera.camera import CameraConfig, CameraStatus
 from rpi_camera_ensemble.utils.ttl.emitter import TTLEmitter, TTLEmitterBase
 from rpi_camera_ensemble.utils.ttl.receiver import TTLReceiver, TTLReceiverBase
 
@@ -126,9 +126,10 @@ class Acquisition:
         """Stop recording and save data.
 
         Returns:
-            True when the camera stopped cleanly; False when it was not previewing or
-            recording (e.g. ERROR or INITIALIZED) or its stop failed. The TTL files
-            are saved in every case.
+            True when the camera stopped cleanly, or was initialized and never
+            started (nothing to stop, e.g. init then stop without a preview); False
+            when it is in ERROR or another state it cannot stop from, or its stop
+            failed. The TTL files are saved in every case.
 
         Raises:
             UUIDMismatchError: `acquisition_uuid` is not this session's; nothing is
@@ -152,10 +153,13 @@ class Acquisition:
             raise UUIDMismatchError(msg)
 
         if not self.camera.is_previewing and not self.camera.is_recording:
+            self._save_ttl_events()
+            if self.camera.status == CameraStatus.INITIALIZED:
+                self.logger.info("Acquisition stopped before preview or recording")
+                return True
             self.logger.warning(
                 f"Acquisition stop called but status '{self.camera.status.value}'"
             )
-            self._save_ttl_events()
             return False
 
         # Stop camera; the TTL files are saved whatever the camera stop does

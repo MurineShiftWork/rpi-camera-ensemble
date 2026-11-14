@@ -6,8 +6,13 @@ from typing import Any
 from uuid import UUID
 
 from rpi_camera_ensemble.acquisition.process.models import (
+    ACQUISITION_FAILED,
     UUID_MISMATCH,
+    WRONG_STATE,
     AcquisitionCommand,
+    CommandReply,
+    failed_reply,
+    ok_reply,
 )
 from rpi_camera_ensemble.acquisition.process.process import AcquisitionProcess
 from rpi_camera_ensemble.config.acquisition import (
@@ -133,7 +138,7 @@ class AcquisitionProcessManager:
         acquisition_request: AgentAcquisitionRequest,
         acquisition_paths: AcquisitionPaths,
         init_timeout: float = INIT_TIMEOUT_S,
-    ) -> tuple[bool, str | None]:
+    ) -> CommandReply:
         """Start the acquisition process and wait until it reports its init result.
 
         Init is idempotent per session UUID: a repeated init for the live, initialized
@@ -148,9 +153,11 @@ class AcquisitionProcessManager:
                         f"Acquisition {acquisition_uuid} already initialized; "
                         "keeping it"
                     )
-                    return True, None
+                    return ok_reply()
                 self._logger.info("Process already exists")
-                return False, "an acquisition process already exists"
+                return failed_reply(
+                    "an acquisition process already exists", WRONG_STATE
+                )
 
             self._command_queue = mp.Queue()
             self._response_queue = mp.Queue()
@@ -185,9 +192,12 @@ class AcquisitionProcessManager:
             }
         if not reply.get("success"):
             self.destroy_process()
-            return False, reply.get("error") or "acquisition init failed"
+            return failed_reply(
+                reply.get("error") or "acquisition init failed",
+                reply.get("error_code") or ACQUISITION_FAILED,
+            )
         self._initialized = True
-        return True, None
+        return ok_reply()
 
     def destroy_process(self, timeout: float = DESTROY_TIMEOUT_S) -> bool:
         """Signal the process to stop, wait for it, and escalate to terminate and kill.
@@ -280,26 +290,26 @@ class AcquisitionProcessManager:
         status = self.get_status()
         return status.acquisition_uuid
 
-    def _command(
-        self, name: str, timeout: float, **params: Any
-    ) -> tuple[bool, str | None]:
+    def _command(self, name: str, timeout: float, **params: Any) -> CommandReply:
         if self._process is None:
-            return False, "no acquisition process (init first)"
+            return failed_reply("no acquisition process (init first)", WRONG_STATE)
         if self._exit_code() is not None:
-            return False, self._died_message()
+            return failed_reply(self._died_message(), ACQUISITION_FAILED)
         reply = self._request(AcquisitionCommand(command=name, params=params), timeout)
         if reply is None:
-            return False, f"no reply to '{name}' within {timeout} s"
-        return bool(reply.get("success")), reply.get("error")
+            return failed_reply(
+                f"no reply to '{name}' within {timeout} s", ACQUISITION_FAILED
+            )
+        return _from_process(reply)
 
-    def start_preview(self) -> tuple[bool, str | None]:
+    def start_preview(self) -> CommandReply:
         return self._command("start_preview", COMMAND_TIMEOUT_S)
 
-    def start_recording(self) -> tuple[bool, str | None]:
+    def start_recording(self) -> CommandReply:
         return self._command("start_recording", COMMAND_TIMEOUT_S)
 
-    def stop_acquisition_reply(self, acquisition_uuid: str | UUID) -> dict[str, Any]:
-        """Stop and save; the reply dict has `success`, `error` and maybe `error_code`.
+    def stop_acquisition_reply(self, acquisition_uuid: str | UUID) -> CommandReply:
+        """Stop and save; `error_code` is set whenever the stop failed.
 
         A stop naming another session's UUID is rejected by the process with
         `error_code` `UUID_MISMATCH` ("uuid_mismatch"); the process is left running
@@ -307,11 +317,11 @@ class AcquisitionProcessManager:
         and exits by itself), or when it is dead or does not reply in time.
         """
         if self._process is None:
-            return {"success": False, "error": "no acquisition process"}
+            return failed_reply("no acquisition process", WRONG_STATE)
         if self._exit_code() is not None:
             died = self._died_message()
             self.destroy_process()
-            return {"success": False, "error": died}
+            return failed_reply(died, ACQUISITION_FAILED)
 
         reply = self._request(
             AcquisitionCommand(
@@ -320,25 +330,18 @@ class AcquisitionProcessManager:
             STOP_TIMEOUT_S,
         )
         if reply is not None and reply.get("error_code") == UUID_MISMATCH:
-            return {
-                "success": False,
-                "error": reply.get("error"),
-                "error_code": UUID_MISMATCH,
-            }
+            return failed_reply(reply.get("error"), UUID_MISMATCH)
 
         if reply is None:
-            result: dict[str, Any] = {
-                "success": False,
-                "error": f"no reply to 'stop' within {STOP_TIMEOUT_S} s",
-            }
+            result = failed_reply(
+                f"no reply to 'stop' within {STOP_TIMEOUT_S} s", ACQUISITION_FAILED
+            )
         else:
-            result = {
-                "success": bool(reply.get("success")),
-                "error": reply.get("error"),
-            }
+            result = _from_process(reply)
         process = self._process
         if not self.destroy_process() and process is not None and process.is_alive():
             result["success"] = False
+            result["error_code"] = ACQUISITION_FAILED
             result["error"] = "; ".join(
                 e
                 for e in (
@@ -357,3 +360,13 @@ class AcquisitionProcessManager:
         """
         reply = self.stop_acquisition_reply(acquisition_uuid)
         return bool(reply["success"]), reply.get("error")
+
+
+def _from_process(reply: dict[str, Any]) -> CommandReply:
+    """A process command reply as a `CommandReply`; failures default to
+    `ACQUISITION_FAILED` when the process sent no code."""
+    if reply.get("success"):
+        return ok_reply()
+    return failed_reply(
+        reply.get("error"), reply.get("error_code") or ACQUISITION_FAILED
+    )

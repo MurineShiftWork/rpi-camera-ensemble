@@ -10,7 +10,19 @@ import pytest
 from fastapi.testclient import TestClient
 
 import rpi_camera_ensemble.agent.agent as agent_module
+from rpi_camera_ensemble.acquisition.process.models import (
+    ACQUISITION_FAILED,
+    INSUFFICIENT_STORAGE,
+    INVALID_REQUEST,
+    UUID_MISMATCH,
+    WRONG_STATE,
+)
 from rpi_camera_ensemble.agent.agent import Agent
+from rpi_camera_ensemble.agent.agent_api_interface import (
+    AcquisitionRequestError,
+    AgentAPIInterface,
+    failure_status_code,
+)
 from rpi_camera_ensemble.agent.api.factory import create_api
 from rpi_camera_ensemble.config.acquisition import (
     AcquisitionConfigsResponse,
@@ -243,3 +255,204 @@ def test_disk_estimate_uses_the_encoder_bitrate(monkeypatch):
     # 1 h at 20 Mbit/s needs twice that
     assert check(free=9.9, bitrate=20_000_000) is False
     assert check(free=10.1, bitrate=20_000_000) is True
+
+
+# ---------------------------------------------------------------------------
+# Failed acquisition commands: non-2xx with the same {success, error} body
+# ---------------------------------------------------------------------------
+
+API = "/api/v1/agent/acquisition"
+
+_FAIL_INIT_PAYLOAD = {
+    "session": {"acquisition_path": "rce_test", "acquisition_name": "sess"},
+    "settings": {},
+    "camera_config": {},
+}
+
+
+# ---------------------------------------------------------------------------
+# Real AgentAPIInterface over a fake agent and process manager
+
+
+def _reply(success=True, error=None, error_code=None):
+    return {"success": success, "error": error, "error_code": error_code}
+
+
+class _FakeManager:
+    def __init__(self, reply=None, running_uuid=None):
+        self.reply = reply or _reply()
+        self.running_uuid = running_uuid
+        self.stop_calls: list = []
+
+    def is_live_acquisition(self, acquisition_uuid):
+        return False
+
+    def create_process(self, **_):
+        return self.reply
+
+    def start_preview(self):
+        return self.reply
+
+    def start_recording(self):
+        return self.reply
+
+    def stop_acquisition_reply(self, acquisition_uuid):
+        self.stop_calls.append(acquisition_uuid)
+        return self.reply
+
+    def get_acquisition_uuid(self):
+        return self.running_uuid
+
+
+def _client(manager: _FakeManager, disk_ok: bool = True) -> TestClient:
+    agent = SimpleNamespace(
+        acquisition_process_mgr=manager,
+        has_sufficient_disk_space=lambda acquisition_request: disk_ok,
+        create_acquisition_paths=lambda **_: None,
+    )
+    app = create_api()
+    app.state.agent_interface = AgentAPIInterface(agent)  # type: ignore[arg-type]
+    return TestClient(app)
+
+
+@pytest.mark.parametrize(
+    ("reply", "status"),
+    [
+        (_reply(), 200),
+        (_reply(False, "an acquisition process already exists", WRONG_STATE), 409),
+        (_reply(False, "Failed to initialize: no cameras", ACQUISITION_FAILED), 503),
+        (_reply(False, "init timed out", None), 503),
+    ],
+)
+def test_init_status_codes(reply, status):
+    r = _client(_FakeManager(reply)).post(f"{API}/init", json=_FAIL_INIT_PAYLOAD)
+    assert r.status_code == status
+    assert r.json() == {"success": reply["success"], "error": reply["error"]}
+
+
+def test_init_insufficient_disk_is_507():
+    client = _client(_FakeManager(), disk_ok=False)
+    r = client.post(f"{API}/init", json=_FAIL_INIT_PAYLOAD)
+    assert r.status_code == 507
+    assert r.json() == {"success": False, "error": "Insufficient disk space"}
+
+
+def test_init_invalid_config_is_422_with_failure_body():
+    payload = {**_FAIL_INIT_PAYLOAD, "settings": {"max_recording_duration_sec": -1}}
+    r = _client(_FakeManager()).post(f"{API}/init", json=payload)
+    assert r.status_code == 422
+    body = r.json()
+    assert body["success"] is False
+    assert "max_recording_duration_sec" in body["error"]
+    assert body["detail"]
+
+
+@pytest.mark.parametrize("route", ["preview", "record"])
+@pytest.mark.parametrize(
+    ("reply", "status"),
+    [
+        (_reply(), 200),
+        (_reply(False, "no acquisition process (init first)", WRONG_STATE), 409),
+        (_reply(False, "camera mismatch wording", ACQUISITION_FAILED), 503),
+        (_reply(False, "reworded state error", WRONG_STATE), 409),
+        (_reply(False, "stop needs the acquisition_uuid", INVALID_REQUEST), 422),
+        (_reply(False, "no reply within 10.0 s", ACQUISITION_FAILED), 503),
+    ],
+)
+def test_preview_record_status_codes(route, reply, status):
+    # The status follows the error_code alone, whatever the error text says
+    r = _client(_FakeManager(reply)).post(f"{API}/{route}")
+    assert r.status_code == status
+    assert r.json() == {"success": reply["success"], "error": reply["error"]}
+
+
+def test_stop_ok():
+    uuid = uuid4()
+    manager = _FakeManager(running_uuid=uuid)
+    r = _client(manager).post(f"{API}/stop", params={"acquisition_uuid": str(uuid)})
+    assert r.status_code == 200
+    assert r.json() == {"success": True, "error": None}
+    assert [str(u) for u in manager.stop_calls] == [str(uuid)]
+
+
+def test_stop_uuid_mismatch_is_409_and_leaves_the_acquisition():
+    manager = _FakeManager(running_uuid=uuid4())
+    r = _client(manager).post(f"{API}/stop", params={"acquisition_uuid": str(uuid4())})
+    assert r.status_code == 409
+    assert r.json()["success"] is False
+    assert "mismatch" in r.json()["error"]
+    assert manager.stop_calls == []
+
+
+@pytest.mark.parametrize(
+    ("reply", "status"),
+    [
+        (_reply(False, "Stop rejected: uuid", UUID_MISMATCH), 409),
+        (_reply(False, "no acquisition process", WRONG_STATE), 409),
+        (_reply(False, "Failed to stop: camera", ACQUISITION_FAILED), 503),
+    ],
+)
+def test_stop_status_follows_the_manager_error_code(reply, status):
+    manager = _FakeManager(reply=reply)
+    r = _client(manager).post(f"{API}/stop", params={"acquisition_uuid": str(uuid4())})
+    assert r.status_code == status
+    assert len(manager.stop_calls) == 1
+
+
+def test_stop_invalid_uuid_is_422():
+    manager = _FakeManager(running_uuid=uuid4())
+    r = _client(manager).post(f"{API}/stop", params={"acquisition_uuid": "nope"})
+    assert r.status_code == 422
+    assert r.json()["success"] is False
+    assert manager.stop_calls == []
+
+
+def test_stop_missing_uuid_is_422_with_failure_body():
+    r = _client(_FakeManager()).post(f"{API}/stop")
+    assert r.status_code == 422
+    assert r.json()["success"] is False
+    assert "acquisition_uuid" in r.json()["error"]
+
+
+# ---------------------------------------------------------------------------
+# Route mapping of interface errors
+
+
+class _RaisingInterface:
+    def __init__(self, exc: Exception):
+        self.exc = exc
+
+    def acquisition_init(self, acquisition_request: AgentAcquisitionRequest):
+        raise self.exc
+
+    def acquisition_stop(self, acquisition_uuid):
+        raise self.exc
+
+
+def test_route_returns_status_and_body_of_request_error():
+    err = AcquisitionRequestError(
+        507, AcquisitionInitResponse(success=False, error="disk")
+    )
+    app = create_api()
+    app.state.agent_interface = _RaisingInterface(err)
+    r = TestClient(app).post(f"{API}/init", json=_FAIL_INIT_PAYLOAD)
+    assert r.status_code == 507
+    assert r.json() == {"success": False, "error": "disk"}
+
+
+def test_route_maps_runtime_error_to_409_body():
+    app = create_api()
+    app.state.agent_interface = _RaisingInterface(RuntimeError("busy"))
+    r = TestClient(app).post(f"{API}/stop", params={"acquisition_uuid": str(uuid4())})
+    assert r.status_code == 409
+    assert r.json() == {"success": False, "error": "busy"}
+
+
+def test_failure_status_code_by_error_code():
+    assert failure_status_code(None) == 503
+    assert failure_status_code("unknown") == 503
+    assert failure_status_code(UUID_MISMATCH) == 409
+    assert failure_status_code(WRONG_STATE) == 409
+    assert failure_status_code(INVALID_REQUEST) == 422
+    assert failure_status_code(ACQUISITION_FAILED) == 503
+    assert failure_status_code(INSUFFICIENT_STORAGE) == 507

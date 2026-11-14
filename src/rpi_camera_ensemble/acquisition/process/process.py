@@ -10,7 +10,10 @@ from uuid import UUID
 
 from rpi_camera_ensemble.acquisition.acquisition import Acquisition, UUIDMismatchError
 from rpi_camera_ensemble.acquisition.process.models import (
+    ACQUISITION_FAILED,
+    INVALID_REQUEST,
     UUID_MISMATCH,
+    WRONG_STATE,
     AcquisitionCommand,
 )
 from rpi_camera_ensemble.config.acquisition import (
@@ -106,7 +109,9 @@ class AcquisitionProcess(mp.Process):
         except Exception as e:
             self.logger.error(f"Failed to initialize acquisition: {e}")
             self.logger.debug(f"Stack trace: {traceback.format_exc()}")
-            self._reply(False, f"Failed to initialize acquisition: {e}")
+            self._reply(
+                False, f"Failed to initialize acquisition: {e}", ACQUISITION_FAILED
+            )
             self.stop_signal.set()  # nothing to serve without an acquisition
 
     def on_shutdown(self) -> None:
@@ -173,7 +178,7 @@ class AcquisitionProcess(mp.Process):
         """Handle start preview command."""
         if not self.acquisition:
             self.logger.info("Acquisition not initialized, so cannot start preview")
-            self._reply(False, "acquisition not initialized")
+            self._reply(False, "acquisition not initialized", WRONG_STATE)
             return
 
         try:
@@ -183,13 +188,13 @@ class AcquisitionProcess(mp.Process):
             self._reply(True)
         except Exception as e:
             self.logger.info(f"Failed to start preview: {e}")
-            self._reply(False, f"Failed to start preview: {e}")
+            self._reply(False, f"Failed to start preview: {e}", ACQUISITION_FAILED)
 
     def handle_start_recording(self, **params) -> None:
         """Handle start recording command."""
         if not self.acquisition:
             self.logger.info("Acquisition not initialized, so cannot start recording")
-            self._reply(False, "acquisition not initialized")
+            self._reply(False, "acquisition not initialized", WRONG_STATE)
             return
 
         try:
@@ -200,18 +205,18 @@ class AcquisitionProcess(mp.Process):
             self._reply(True)
         except Exception as e:
             self.logger.error(f"Failed to start recording: {e}")
-            self._reply(False, f"Failed to start recording: {e}")
+            self._reply(False, f"Failed to start recording: {e}", ACQUISITION_FAILED)
 
     def handle_stop(self, acquisition_uuid: str | UUID | None = None, **params) -> None:
         """Handle stop command."""
         if not self.acquisition:
             self.logger.info("Acquisition not initialized, so cannot stop")
-            self._reply(False, "acquisition not initialized")
+            self._reply(False, "acquisition not initialized", WRONG_STATE)
             return
 
         if acquisition_uuid is None:
             self.logger.info("Acquisition stop called without acquisition_uuid")
-            self._reply(False, "stop needs the acquisition_uuid")
+            self._reply(False, "stop needs the acquisition_uuid", INVALID_REQUEST)
             return
 
         try:
@@ -224,7 +229,7 @@ class AcquisitionProcess(mp.Process):
         except Exception as e:
             self.logger.error(f"Recording stop error: {e}")
             self.stop_signal.set()
-            self._reply(False, f"Recording stop error: {e}")
+            self._reply(False, f"Recording stop error: {e}", ACQUISITION_FAILED)
             return
 
         # A stop with the right UUID ends the session whatever the camera did: the
@@ -237,7 +242,7 @@ class AcquisitionProcess(mp.Process):
             camera = self.acquisition.camera
             error = camera.last_error or f"camera was '{camera.status.value}'"
             self.logger.error(f"Stop finished with an error: {error}")
-            self._reply(False, f"Failed to stop: {error}")
+            self._reply(False, f"Failed to stop: {error}", ACQUISITION_FAILED)
 
     def handle_get_status(self, **params) -> None:
         """Handle status request."""

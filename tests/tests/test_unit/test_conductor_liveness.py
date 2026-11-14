@@ -22,7 +22,11 @@ from rpi_camera_ensemble.acquisition.process.manager import (
 )
 from rpi_camera_ensemble.conductor.agent_client import AgentClient, agent_base_url
 from rpi_camera_ensemble.conductor.conductor import Conductor
-from rpi_camera_ensemble.conductor.models import AgentConnection
+from rpi_camera_ensemble.conductor.models import (
+    AgentConnection,
+    AgentResult,
+    EnsembleError,
+)
 from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
 from rpi_camera_ensemble.config.conductor import ConductorConfig
 
@@ -203,21 +207,24 @@ class _SlowAgent:
         self.requests: list[dict] = []
         self.stops: list = []
 
+    def _ok(self) -> AgentResult:
+        return AgentResult(agent_name=self.connection.name, success=True)
+
     async def initialize_acquisition(self, acquisition_request):
         self.requests.append(acquisition_request)
-        return True
+        return self._ok()
 
     async def start_preview(self):
         await asyncio.sleep(self.delay)
-        return True
+        return self._ok()
 
     async def start_recording(self):
-        return True
+        return self._ok()
 
     async def stop(self, acquisition_uuid=None):
         self.stops.append(acquisition_uuid)
         await asyncio.sleep(self.delay)
-        return True
+        return self._ok()
 
 
 def test_each_call_waits_for_its_own_timeout(make_conductor, monkeypatch):
@@ -226,7 +233,7 @@ def test_each_call_waits_for_its_own_timeout(make_conductor, monkeypatch):
         _ensemble("http://10.0.0.11:8876"), request_timeout=0.3, stop_timeout=3.0
     )
     conductor.agents = {"cam01": _SlowAgent("cam01", delay=0.8)}  # type: ignore[dict-item]
-    assert conductor.stop_acquisition() == {"cam01": True}
+    assert conductor.stop_acquisition().succeeded == ["cam01"]
     with pytest.raises(TimeoutError):
         conductor.start_preview()
 
@@ -284,13 +291,14 @@ def test_failed_stop_still_ends_the_session(make_conductor):
     agent = _SlowAgent("cam01", delay=0.0)
 
     async def failing_stop(acquisition_uuid=None):
-        return False
+        return AgentResult(agent_name="cam01", success=False, error="busy")
 
     agent.stop = failing_stop  # type: ignore[method-assign]
     conductor.agents = {"cam01": agent}  # type: ignore[dict-item]
 
     conductor.initialize_acquisition("rce_test", "sess")
-    conductor.stop_acquisition()
+    with pytest.raises(EnsembleError):
+        conductor.stop_acquisition()
     conductor.initialize_acquisition("rce_test", "sess")
     assert _session_uuid(agent, 1) != _session_uuid(agent, 0)
 

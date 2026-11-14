@@ -1,6 +1,17 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from collections.abc import Callable
+from typing import Any
 
-from rpi_camera_ensemble.agent.agent_api_interface import AgentAPIInterface
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from fastapi.routing import APIRoute
+from pydantic import BaseModel
+
+from rpi_camera_ensemble.agent.agent_api_interface import (
+    AcquisitionRequestError,
+    AgentAPIInterface,
+)
 from rpi_camera_ensemble.config.acquisition import (
     AcquisitionConfigsResponse,
     AcquisitionStatusResponse,
@@ -18,7 +29,72 @@ def get_agent_interface(request: Request) -> AgentAPIInterface:
     return request.app.state.agent_interface
 
 
-agent_acquisition_router = APIRouter(prefix="/agent/acquisition", tags=["acquisition"])
+class _FailureBody(BaseModel):
+    """Body of every failed acquisition command (same shape as a success)."""
+
+    success: bool = False
+    error: str | None = None
+
+
+# Status codes a failed command can return, for the OpenAPI schema.
+_FAILURE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    409: {"model": _FailureBody, "description": "Wrong state or UUID mismatch"},
+    422: {"model": _FailureBody, "description": "Invalid request or config"},
+    503: {"model": _FailureBody, "description": "Camera or process failure"},
+    507: {"model": _FailureBody, "description": "Not enough storage"},
+}
+
+
+def _failure(status_code: int, body: dict[str, Any]) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content=jsonable_encoder(body))
+
+
+def _validation_error_text(exc: RequestValidationError) -> str:
+    parts = []
+    for err in exc.errors():
+        loc = ".".join(str(p) for p in err.get("loc", ()) if p != "body")
+        parts.append(f"{loc}: {err.get('msg')}" if loc else str(err.get("msg")))
+    return "invalid request: " + "; ".join(parts)
+
+
+class _AcquisitionRoute(APIRoute):
+    """Answers a request that fails validation with the acquisition failure body.
+
+    The ``detail`` list FastAPI returns by default is kept next to it.
+    """
+
+    def get_route_handler(self) -> Callable:
+        handler = super().get_route_handler()
+
+        async def route_handler(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                return _failure(
+                    422,
+                    {
+                        "success": False,
+                        "error": _validation_error_text(exc),
+                        "detail": exc.errors(),
+                    },
+                )
+
+        return route_handler
+
+
+def _run_command(command: Callable[[], Any]) -> Any:
+    """Run an acquisition command; a failure becomes a non-2xx with the same body."""
+    try:
+        return command()
+    except AcquisitionRequestError as e:
+        return _failure(e.status_code, e.response.model_dump(mode="json"))
+    except RuntimeError as e:
+        return _failure(409, {"success": False, "error": str(e)})
+
+
+agent_acquisition_router = APIRouter(
+    prefix="/agent/acquisition", tags=["acquisition"], route_class=_AcquisitionRoute
+)
 
 
 @agent_acquisition_router.get("/status", response_model=AcquisitionStatusResponse)
@@ -52,54 +128,57 @@ def get_acquisition_configs(
 
 
 # Start / Stop acquisition process
-@agent_acquisition_router.post("/init", response_model=AcquisitionInitResponse)
+#
+# A successful command replies 200 with ``{"success": true, ...}``. A failed one replies
+# with the same body (``success: false`` and ``error``) under a status that says why:
+# 409 wrong state or acquisition_uuid mismatch, 422 invalid request or config,
+# 503 camera/hardware failure or acquisition process not responding, 507 not enough
+# storage.
+@agent_acquisition_router.post(
+    "/init", response_model=AcquisitionInitResponse, responses=_FAILURE_RESPONSES
+)
 def init_acquisition_process(
     acquisition_request: AgentAcquisitionRequest,
     #
     agent: AgentAPIInterface = Depends(get_agent_interface),
 ):
-    try:
-        acquisition_init_response = agent.acquisition_init(
-            acquisition_request=acquisition_request
-        )
-        # if not acquisition_init_response.success:
-        #     raise HTTPException(status_code=503, detail="Failed to initialize acquisition")
-        return acquisition_init_response
-    except RuntimeError as e:
-        raise HTTPException(status_code=409, detail=str(e))
+    return _run_command(
+        lambda: agent.acquisition_init(acquisition_request=acquisition_request)
+    )
 
 
 @agent_acquisition_router.post(
-    "/preview", response_model=AcquisitionStartPreviewResponse
+    "/preview",
+    response_model=AcquisitionStartPreviewResponse,
+    responses=_FAILURE_RESPONSES,
 )
 def start_preview(
     agent: AgentAPIInterface = Depends(get_agent_interface),
 ):
-    try:
-        return agent.acquisition_start_preview()
-    except RuntimeError as e:
-        raise HTTPException(status_code=409, detail=str(e))
+    return _run_command(agent.acquisition_start_preview)
 
 
-@agent_acquisition_router.post("/record", response_model=AcquisitionStartRecordResponse)
+@agent_acquisition_router.post(
+    "/record",
+    response_model=AcquisitionStartRecordResponse,
+    responses=_FAILURE_RESPONSES,
+)
 def start_recording(
     agent: AgentAPIInterface = Depends(get_agent_interface),
 ):
-    try:
-        return agent.acquisition_start_record()
-    except RuntimeError as e:
-        raise HTTPException(status_code=409, detail=str(e))
+    return _run_command(agent.acquisition_start_record)
 
 
-@agent_acquisition_router.post("/stop", response_model=AcquisitionStopResponse)
+@agent_acquisition_router.post(
+    "/stop", response_model=AcquisitionStopResponse, responses=_FAILURE_RESPONSES
+)
 def stop_acquisition(
     acquisition_uuid: str,
     agent: AgentAPIInterface = Depends(get_agent_interface),
 ):
-    try:
-        return agent.acquisition_stop(acquisition_uuid=acquisition_uuid)
-    except RuntimeError as e:
-        raise HTTPException(status_code=409, detail=str(e))
+    return _run_command(
+        lambda: agent.acquisition_stop(acquisition_uuid=acquisition_uuid)
+    )
 
 
 # @agent_acquisition_router.post("/reset")  # TODO

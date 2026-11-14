@@ -2,6 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from rpi_camera_ensemble.agent.agent_api_interface import AgentAPIInterface
 from rpi_camera_ensemble.agent.api.auth import require_token
+from rpi_camera_ensemble.agent.maintenance_threads import (
+    DEFAULT_LOG_LINES,
+    MAX_LOG_LINES,
+)
 from rpi_camera_ensemble.config.agent import AgentConfig
 from rpi_camera_ensemble.config.api_models import (
     AgentInfoResponse,
@@ -45,9 +49,9 @@ def get_agent_config(
 @agent_router.get("/logs", response_model=dict, dependencies=[Depends(require_token)])
 def get_logs(
     agent: AgentAPIInterface = Depends(get_agent_interface),
-    limit: int | None = Query(None, ge=0),
+    limit: int = Query(DEFAULT_LOG_LINES, ge=1, le=MAX_LOG_LINES),
 ):
-    """Get the logs of the agent."""
+    """The agent's last ``limit`` log lines, keyed by log file name."""
     try:
         return agent.agent_logs(limit=limit)
     except RuntimeError as e:

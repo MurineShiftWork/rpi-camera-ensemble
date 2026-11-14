@@ -106,8 +106,8 @@ class AgentAPIInterface:
     def agent_config(self) -> AgentConfig:
         return self.agent.config
 
-    def agent_logs(self, limit: int | None = None) -> dict[str, str]:
-        """Get the logs of the agent."""
+    def agent_logs(self, limit: int) -> dict[str, str]:
+        """The agent's last ``limit`` log lines, keyed by log file name."""
         return self.agent.load_logs(limit=limit)
 
     # ACQUISITION (via process manager)

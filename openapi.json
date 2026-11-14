@@ -1637,7 +1637,7 @@
     },
     "/api/v1/agent/logs": {
       "get": {
-        "description": "Get the logs of the agent.",
+        "description": "The agent's last ``limit`` log lines, keyed by log file name.",
         "operationId": "get_logs_api_v1_agent_logs_get",
         "parameters": [
           {
@@ -1645,16 +1645,11 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Limit"
+              "default": 200,
+              "maximum": 5000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
             }
           }
         ],

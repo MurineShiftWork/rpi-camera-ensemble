@@ -2,6 +2,7 @@ import multiprocessing as mp
 import signal
 import threading
 import time
+from collections import deque
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -11,7 +12,9 @@ from rpi_camera_ensemble.agent.agent_api_interface import AgentAPIInterface
 from rpi_camera_ensemble.agent.api_thread import AgentAPIThread
 from rpi_camera_ensemble.agent.capabilities import detect_capabilities
 from rpi_camera_ensemble.agent.maintenance_threads import (
+    DEFAULT_LOG_LINES,
     MaintenanceLogCheck,
+    log_files,
 )
 from rpi_camera_ensemble.config.acquisition import (
     AcquisitionPaths,
@@ -99,23 +102,27 @@ class Agent:
         )
         return resp
 
-    def load_logs(self, limit: int | None = None) -> dict[str, str]:
-        """Get the logs of the agent."""
-        # get all log files
+    def load_logs(self, limit: int = DEFAULT_LOG_LINES) -> dict[str, str]:
+        """The last ``limit`` log lines, keyed by file name (newest file last).
+
+        Reads the log files and their rotated backups from the newest backwards until
+        ``limit`` lines are collected, so the reply stays small however large the log
+        directory is.
+        """
         log_dir = Path(self.config.log_dir)
-        log_files = sorted(log_dir.glob("*.log"))
-        if limit:
-            # take from the back for newest
-            log_files = log_files[-limit:]
-
-        log_dict: dict[str, str] = {}
-        for log_file in log_files:
-            with log_file.open("r") as f:
-                # logging is now json, but return simple file content
-                key = log_file.relative_to(log_dir).as_posix()
-                log_dict[key] = f.read()
-
-        return log_dict
+        collected: list[tuple[str, list[str]]] = []
+        remaining = max(0, limit)
+        for log_file in reversed(log_files(log_dir)):
+            if remaining == 0:
+                break
+            try:
+                with log_file.open("r", errors="replace") as f:
+                    tail = list(deque(f, maxlen=remaining))
+            except FileNotFoundError:
+                continue
+            remaining -= len(tail)
+            collected.append((log_file.relative_to(log_dir).as_posix(), tail))
+        return {name: "".join(lines) for name, lines in reversed(collected)}
 
     def acquisition_dir(self, acquisition_path: str | Path) -> Path:
         """Resolved directory of an acquisition, checked to be inside ``data_dir``.

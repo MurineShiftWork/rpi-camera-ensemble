@@ -71,6 +71,20 @@ systemd kills whatever is still running after `TimeoutStopSec=60`.
 8. Deploys agent config to `/home/pi/.rce/rce-agent.yaml` (hostname → `instance_name`)
 9. Installs and enables `rce-agent.service` (systemd)
 
+## Boot config
+
+The play reads the board from `/proc/device-tree/model` and sets the boot memory by model,
+whatever the OS release:
+
+- every model: `cma-<boot_cma_mb>` (default 512) on the `dtoverlay=vc4-kms-v3d` line, replacing
+  another `cma-N` there; camera buffers come from CMA under the KMS driver. Without that line
+  the play warns and leaves the file alone.
+- Pi 4 and earlier: `gpu_mem=<boot_gpu_mem>` only when `boot_gpu_mem` is set; existing lines
+  are kept. A Pi 5 has no `gpu_mem` split.
+
+A change notifies a reboot; the play does not reboot. Override either value per host in the
+inventory (e.g. `boot_cma_mb=256` on a 1 GB board).
+
 ## TTL library
 
 Set in `group_vars/all.yaml`:

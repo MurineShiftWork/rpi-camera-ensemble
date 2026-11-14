@@ -362,22 +362,66 @@
       set_fact:
         boot_config_path: "{{ '/boot/firmware/config.txt' if boot_firmware_cfg.stat.exists else '/boot/config.txt' }}"
 
-    - name: Add cma-512 to vc4-kms-v3d overlay line (Trixie+)
-      lineinfile:
+    # Boot memory settings depend on the board, not the OS release. Camera buffers come
+    # from CMA under the KMS driver (vc4-kms-v3d) on every model, so its size is set on
+    # the overlay line. gpu_mem has no effect on a Pi 5; on earlier models it is only
+    # written when boot_gpu_mem is set.
+    - name: Read the Pi model
+      slurp:
+        src: /proc/device-tree/model
+      register: pi_model_raw
+
+    - name: Set the Pi model facts
+      vars:
+        # The device tree string ends in a NUL byte.
+        pi_model_str: "{{ pi_model_raw.content | b64decode | regex_replace('[^ -~]', '') | trim }}"
+      set_fact:
+        pi_model: "{{ pi_model_str }}"
+        # 5 for Pi 5, Pi 500 and CM5; 4 for Pi 4, Pi 400 and CM4; 0 when unknown
+        pi_generation: >-
+          {{ (pi_model_str | regex_search('Raspberry Pi (Compute Module )?[0-9]') or '0')[-1]
+             | int }}
+
+    - name: Show the Pi model
+      debug:
+        msg: "{{ pi_model }} (generation {{ pi_generation }})"
+
+    - name: Check the CMA size is an overlay preset
+      assert:
+        that: boot_cma_mb | int in [64, 96, 128, 192, 256, 320, 384, 448, 512]
+        fail_msg: "boot_cma_mb={{ boot_cma_mb }} is not a vc4-kms-v3d cma-N preset"
+
+    # Replaces another cma-N on the line instead of adding a second one.
+    - name: Set the CMA size on the vc4-kms-v3d overlay line
+      replace:
         path: "{{ boot_config_path }}"
-        regexp: '^(dtoverlay=vc4-kms-v3d(?!.*cma-512).*)$'
-        line: '\1,cma-512'
-        backrefs: yes
-      when: ansible_distribution_major_version | int >= 13
+        regexp: >-
+          ^(?!dtoverlay=vc4-kms-v3d\S*,cma-{{ boot_cma_mb }}(?:,|[ \t]*$))(dtoverlay=vc4-kms-v3d)((?:,(?!cma-)[^,\s]+)*)(?:,cma-\d+)?((?:,[^,\s]+)*)[ \t]*$
+        replace: '\1\2\3,cma-{{ boot_cma_mb }}'
       notify: Reboot required
 
-    - name: Set gpu_mem=512 (pre-Trixie)
+    - name: Look for the vc4-kms-v3d overlay line
+      command: grep -Eq '^dtoverlay=vc4-kms-v3d(,|$)' {{ boot_config_path }}
+      register: kms_overlay_check
+      changed_when: false
+      failed_when: false
+
+    - name: Warn when the KMS overlay is missing
+      debug:
+        msg: >-
+          WARNING: no dtoverlay=vc4-kms-v3d line in {{ boot_config_path }}; the CMA size
+          was not set. The camera stack (libcamera) needs the KMS driver.
+      when: kms_overlay_check.rc != 0
+
+    - name: Set gpu_mem on a Pi 4 and earlier
       lineinfile:
         path: "{{ boot_config_path }}"
         regexp: '^gpu_mem='
-        line: 'gpu_mem=512'
+        line: "gpu_mem={{ boot_gpu_mem }}"
         insertafter: EOF
-      when: ansible_distribution_major_version | int < 13
+      when:
+        - boot_gpu_mem | string | length > 0
+        - pi_generation | int < 5
       notify: Reboot required
 
     - name: Deploy .inputrc with history search on arrow keys
@@ -444,4 +488,4 @@
 
     - name: Reboot required
       debug:
-        msg: "Boot config was modified — reboot the Pi for GPU memory changes to take effect."
+        msg: "Boot config was modified: reboot the Pi for the memory settings to take effect."

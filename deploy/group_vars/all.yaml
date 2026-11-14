@@ -7,3 +7,11 @@ ttl_library: lgpio
 #   RPi 4: 0  (/dev/gpiochip0)
 #   RPi 5: 4  (/dev/gpiochip4, RP1 southbridge)
 gpiochip: 0
+
+# Boot config, set by Pi model (/proc/device-tree/model); override per host in the
+# inventory. CMA size in MB on the vc4-kms-v3d overlay line, one of the overlay's
+# cma-N presets (64, 96, 128, 192, 256, 320, 384, 448, 512): camera buffers come from
+# CMA on every model. gpu_mem for Pi 4 and earlier; empty leaves it as it is, and a
+# Pi 5 ignores it.
+boot_cma_mb: 512
+boot_gpu_mem: ""

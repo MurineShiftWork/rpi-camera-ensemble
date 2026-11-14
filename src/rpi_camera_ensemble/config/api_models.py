@@ -19,6 +19,26 @@ class AgentStatusResponse(BaseModel):
     # acquisition_running: bool
 
 
+class AgentCapabilities(BaseModel):
+    """What the agent's Pi offers, detected once at agent start."""
+
+    # GPIO libraries importable for TTL ("lgpio", "pigpio")
+    gpio_libraries: list[str] = Field(default_factory=list)
+    # Camera sensors the kernel registered (e.g. "imx219"); empty if none or unknown
+    camera_models: list[str] = Field(default_factory=list)
+    # Board model from the device tree, e.g. "Raspberry Pi 5 Model B Rev 1.0"
+    board_model: str | None = None
+
+
+class AgentInfoResponse(BaseModel):
+    """Identity and API contract of an agent, read by the conductor at setup."""
+
+    rce_version: str
+    api_schema_version: int
+    instance_name: str
+    capabilities: AgentCapabilities = Field(default_factory=AgentCapabilities)
+
+
 class AcquisitionInitResponse(BaseModel):
     success: bool = Field()
     error: str | None = Field(default=None)

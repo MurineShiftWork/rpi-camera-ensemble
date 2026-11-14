@@ -35,6 +35,8 @@ from rpi_camera_ensemble.config.api_models import (
     AcquisitionStartPreviewResponse,
     AcquisitionStartRecordResponse,
     AcquisitionStopResponse,
+    AgentCapabilities,
+    AgentInfoResponse,
     AgentStatusResponse,
     DiskUsageResponse,
 )
@@ -44,6 +46,17 @@ API_PREFIX = "/api/v1"
 
 class _StubInterface:
     """Minimal stub for AgentAPIInterface - no Agent process needed."""
+
+    @property
+    def agent_info(self) -> AgentInfoResponse:
+        return AgentInfoResponse(
+            rce_version="1.2.3",
+            api_schema_version=1,
+            instance_name="test-rpi",
+            capabilities=AgentCapabilities(
+                gpio_libraries=["lgpio"], camera_models=["imx219"]
+            ),
+        )
 
     @property
     def agent_status(self) -> AgentStatusResponse:
@@ -126,6 +139,17 @@ def test_get_agent_status_ok(client):
     assert "uptime" in data
     assert data["disk_usage"]["free_gb"] == 80.0
     assert data["status"]["heartbeat"] is True
+
+
+def test_get_agent_info_ok(client):
+    r = client.get(f"{API_PREFIX}/agent/info")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["rce_version"] == "1.2.3"
+    assert data["api_schema_version"] == 1
+    assert data["instance_name"] == "test-rpi"
+    assert data["capabilities"]["gpio_libraries"] == ["lgpio"]
+    assert data["capabilities"]["camera_models"] == ["imx219"]
 
 
 def test_get_agent_config_ok(client):

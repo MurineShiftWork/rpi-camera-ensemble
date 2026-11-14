@@ -38,10 +38,13 @@ A typical recording session follows four steps:
    `__enter__`.
 
 2. **`Conductor.setup_agents()`** - reads `EnsembleAcquisitionConfig.agents`, creates
-   an `AgentClient` for each entry, and verifies that each agent answers its status
-   endpoint with a 2xx within `request_timeout`. A `ConnectionError` is raised for any
-   unreachable agent. Each agent then gets its own heartbeat task (every
-   `heartbeat_interval` seconds, if `enable_heartbeat`).
+   an `AgentClient` for each entry and checks every agent concurrently: it must answer
+   its status endpoint, and `GET /agent/info` must report the conductor's
+   `api_schema_version` and, if the ensemble entry sets `instance_name`, that name.
+   An agent that fails is left out, its result naming why (`error_code`
+   `unreachable`, `incompatible_agent` or `wrong_agent`); `EnsembleError` is raised
+   unless `raise_on_failure=False`. Each accepted agent gets its own heartbeat task
+   (every `heartbeat_interval` seconds, if `enable_heartbeat`).
 
 3. **`Conductor.initialize_acquisition(acquisition_path, acquisition_name)`** - calls
    `EnsembleAcquisitionConfig.initialize_session()` to attach a fresh UUID and

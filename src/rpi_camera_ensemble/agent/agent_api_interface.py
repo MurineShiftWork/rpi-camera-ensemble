@@ -22,6 +22,7 @@ from rpi_camera_ensemble.config.api_models import (
     AcquisitionStartPreviewResponse,
     AcquisitionStartRecordResponse,
     AcquisitionStopResponse,
+    AgentInfoResponse,
     AgentStatusResponse,
 )
 
@@ -85,6 +86,10 @@ class AgentAPIInterface:
     @property
     def agent_uptime(self) -> timedelta:
         return self.agent.uptime
+
+    @property
+    def agent_info(self) -> AgentInfoResponse:
+        return self.agent.info
 
     @property
     def agent_status(self) -> AgentStatusResponse:

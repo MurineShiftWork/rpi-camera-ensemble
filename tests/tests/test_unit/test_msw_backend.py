@@ -31,15 +31,16 @@ TARGET = CameraTarget(
 
 
 class FakeConductor:
-    """Records the calls; ``unreachable`` agents fail setup, ``fail`` maps a
-    command to the agents on which it fails."""
+    """Records the calls; ``unreachable`` and ``refused`` agents fail setup,
+    ``fail`` maps a command to the agents on which it fails."""
 
     instances: list["FakeConductor"] = []
 
-    def __init__(self, config, ensemble_config, unreachable=(), fail=None):
+    def __init__(self, config, ensemble_config, unreachable=(), refused=(), fail=None):
         self.config = config
         self.ensemble_config = ensemble_config
         self.unreachable = set(unreachable)
+        self.refused = set(refused)
         self.fail = fail or {}
         self.agents: dict[str, object] = {}
         self.calls: list[tuple] = []
@@ -50,14 +51,28 @@ class FakeConductor:
     def start(self):
         self.calls.append(("start",))
 
-    def setup_agents(self):
-        self.calls.append(("setup_agents",))
+    def setup_agents(self, raise_on_failure=True):
+        self.calls.append(("setup_agents", raise_on_failure))
+        results = EnsembleResult()
         for name in self.ensemble_config.agents:
-            if name in self.agents:
-                continue
             if name in self.unreachable:
-                raise ConnectionError(f"Agent {name} is not reachable")
-            self.agents[name] = object()
+                results[name] = AgentResult(
+                    agent_name=name,
+                    success=False,
+                    error=f"{name} not reachable",
+                    error_code="unreachable",
+                )
+            elif name in self.refused:
+                results[name] = AgentResult(
+                    agent_name=name,
+                    success=False,
+                    error="agent speaks API schema version 2",
+                    error_code="incompatible_agent",
+                )
+            else:
+                self.agents.setdefault(name, object())
+                results[name] = AgentResult(agent_name=name, success=True)
+        return results
 
     def agent_status(self):
         return [
@@ -234,6 +249,27 @@ def test_preflight_reports_missing_agent(ensemble_yaml):
     assert "cam_b" not in conductor.ensemble_config.agents
     assert started["side"].state == "missing"
     assert started["top"].state == "recording"
+
+
+def test_preflight_reports_refused_agent(ensemble_yaml):
+    backend = make_backend(refused={"cam_c"})
+    backend.configure({"config": ensemble_yaml}, [])
+    results = by_name(backend.preflight())
+    assert FakeConductor.instances[0].calls[1] == ("setup_agents", False)
+    assert results["front"].state == "failed"
+    assert results["front"].error_code == "incompatible_agent"
+    assert "schema version" in results["front"].error
+    assert results["top"].state == results["side"].state == "ready"
+
+    started = by_name(backend.start(TARGET))
+    conductor = FakeConductor.instances[0]
+    assert "cam_c" not in conductor.ensemble_config.agents
+    assert started["front"].state == "failed"
+    assert started["front"].error_code == "incompatible_agent"
+    assert started["top"].state == "recording"
+    stopped = by_name(backend.stop("done"))
+    assert stopped["front"].state == "failed"
+    assert stopped["side"].state == "stopped"
 
 
 def test_partial_start_failure(ensemble_yaml):

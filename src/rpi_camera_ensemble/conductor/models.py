@@ -3,12 +3,22 @@ from typing import Any
 
 from pydantic import BaseModel
 
+# `error_code` of setup failures, next to the codes agents give in their replies.
+# The agent did not answer its status endpoint.
+UNREACHABLE = "unreachable"
+# The agent speaks another API schema version, or has no /agent/info at all.
+INCOMPATIBLE_AGENT = "incompatible_agent"
+# The agent reports another instance_name than its ensemble entry names.
+WRONG_AGENT = "wrong_agent"
+
 
 class AgentConnection(BaseModel):
     """Connection metadata for a single agent."""
 
     name: str
     address: str  # agent URL, e.g. "http://10.0.0.11:8876"
+    # Reply of GET /agent/info, read by setup_agents
+    info: dict[str, Any] | None = None
     last_status: dict[str, Any] | None = None
     ok: bool = False
     last_heartbeat: datetime | None = None
@@ -29,6 +39,7 @@ class AgentResult(BaseModel):
     """Outcome of one command on one agent.
 
     ``status_code`` is None when no HTTP reply arrived (connection error or timeout).
+    ``error_code`` is the agent's ``error_code`` or one of the setup codes above.
     ``bool(result)`` is ``success``, so code that tested the old ``bool`` results
     keeps working.
     """
@@ -37,6 +48,7 @@ class AgentResult(BaseModel):
     success: bool
     status_code: int | None = None
     error: str | None = None
+    error_code: str | None = None
     body: dict[str, Any] | None = None
 
     def __bool__(self) -> bool:

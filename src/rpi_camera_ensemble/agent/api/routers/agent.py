@@ -2,7 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from rpi_camera_ensemble.agent.agent_api_interface import AgentAPIInterface
 from rpi_camera_ensemble.config.agent import AgentConfig
-from rpi_camera_ensemble.config.api_models import AgentStatusResponse
+from rpi_camera_ensemble.config.api_models import (
+    AgentInfoResponse,
+    AgentStatusResponse,
+)
 
 
 def get_agent_interface(request: Request) -> AgentAPIInterface:
@@ -10,6 +13,14 @@ def get_agent_interface(request: Request) -> AgentAPIInterface:
 
 
 agent_router = APIRouter(prefix="/agent", tags=["agent"])
+
+
+@agent_router.get("/info", response_model=AgentInfoResponse)
+def get_info(
+    agent: AgentAPIInterface = Depends(get_agent_interface),
+):
+    """Version, API schema version, instance name and capabilities of the agent."""
+    return agent.agent_info
 
 
 @agent_router.get("/status", response_model=AgentStatusResponse)

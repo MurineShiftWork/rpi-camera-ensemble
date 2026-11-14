@@ -89,6 +89,19 @@ class AgentClient:
             self.connection.consecutive_failures = 0
             return data
 
+    async def get_agent_info(self) -> dict[str, Any]:
+        """Get the agent's version, API schema version and instance name.
+
+        Raises ``ClientResponseError`` on non-2xx (404 on agents without the
+        endpoint).
+        """
+        url = f"{self.base_url}/agent/info"
+        async with self._session.get(url, timeout=self._request_timeout) as resp:
+            resp.raise_for_status()
+            data = await resp.json()
+            self.connection.info = data
+            return data
+
     async def get_agent_config(self) -> dict[str, Any]:
         """Get agent configuration."""
         url = f"{self.base_url}/agent/config"
@@ -158,11 +171,13 @@ class AgentClient:
         error = reply.get("error") or reply.get("detail")
         if not success and not error:
             error = f"HTTP {status}"
+        error_code = reply.get("error_code")
         return AgentResult(
             agent_name=name,
             success=success,
             status_code=status,
             error=None if error is None else str(error),
+            error_code=None if success or error_code is None else str(error_code),
             body=body,
         )
 

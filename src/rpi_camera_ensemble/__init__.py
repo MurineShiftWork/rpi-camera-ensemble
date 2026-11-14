@@ -13,11 +13,15 @@ except PackageNotFoundError:
 
 CURRENT_API_VERSION = "v1"
 API_PREFIX = f"/api/{CURRENT_API_VERSION}"
+# Version of the agent API contract (request and reply shapes) within API_PREFIX.
+# The conductor refuses an agent that reports another one in /agent/info.
+API_SCHEMA_VERSION = 1
 
 FORMAT_DATETIME_FOR_FILENAME = "%Y%m%d%H%M%S"
 
 __all__ = [
     "API_PREFIX",
+    "API_SCHEMA_VERSION",
     "CURRENT_API_VERSION",
     "FORMAT_DATETIME_FOR_FILENAME",
     "__version__",

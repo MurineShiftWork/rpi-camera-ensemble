@@ -9,9 +9,16 @@ from uuid import UUID
 
 import aiohttp
 
-from rpi_camera_ensemble import FORMAT_DATETIME_FOR_FILENAME
+from rpi_camera_ensemble import (
+    API_SCHEMA_VERSION,
+    FORMAT_DATETIME_FOR_FILENAME,
+    __version__,
+)
 from rpi_camera_ensemble.conductor.agent_client import AgentClient
 from rpi_camera_ensemble.conductor.models import (
+    INCOMPATIBLE_AGENT,
+    UNREACHABLE,
+    WRONG_AGENT,
     AgentConnection,
     AgentResult,
     AgentStatusResponse,
@@ -25,6 +32,10 @@ from rpi_camera_ensemble.utils.log import setup_logging_to_files
 # Extra seconds the conductor waits for a fan-out beyond the HTTP timeout, so the
 # per-agent timeouts, not the wait, decide the result.
 _FAN_OUT_MARGIN_S = 5.0
+# Requests `_check_agent` makes one after another; each is bounded by
+# `request_timeout`, the whole check by this many timeouts plus the margin.
+_SETUP_CHECK_REQUESTS = 2
+_SETUP_CHECK_MARGIN_S = 2.0
 
 
 class Conductor:
@@ -112,10 +123,11 @@ class Conductor:
     def from_acquisition_config(
         cls, config: ConductorConfig, ensemble_config: EnsembleAcquisitionConfig
     ) -> "Conductor":
-        """Create a Conductor, start background services, and verify agent connectivity.
+        """Create a Conductor, start background services, and set up the agents.
 
         Convenience factory equivalent to calling ``__init__``, ``start()``,
-        and ``setup_agents()`` in sequence.
+        and ``setup_agents()`` in sequence; raises ``EnsembleError`` if an agent
+        failed its checks.
         """
         conductor = cls(config, ensemble_config)
 
@@ -124,12 +136,25 @@ class Conductor:
         conductor.setup_agents()
         return conductor
 
-    def setup_agents(self):
-        """Create AgentClient objects and verify network reachability for each agent.
+    def setup_agents(self, raise_on_failure: bool = True) -> EnsembleResult:
+        """Create an ``AgentClient`` per ensemble agent and check each agent.
 
-        Reads ``self.ensemble_config.agents`` and raises ``ConnectionError`` for
-        any agent that does not answer its status endpoint within
-        ``request_timeout``. Starts one heartbeat task per agent if enabled.
+        Every agent not set up yet is checked concurrently: it must answer
+        ``/agent/status``, and its ``/agent/info`` must report this package's
+        ``API_SCHEMA_VERSION`` and, when the ensemble entry names an
+        ``instance_name``, that name. An agent that passes is added to
+        ``self.agents`` and gets a heartbeat task (if enabled); one that fails is
+        left out, its result carrying the reason and an ``error_code``
+        (``unreachable``, ``incompatible_agent`` or ``wrong_agent``). Each
+        agent's checks are bounded as a whole; one that does not finish in time
+        is cancelled and reported ``unreachable``, the others still set up.
+
+        Args:
+            raise_on_failure: Raise ``EnsembleError`` if any agent failed.
+
+        Returns:
+            Per-agent results for every ensemble agent; an agent set up by an
+            earlier call succeeds with its stored info.
         """
         if not self.ensemble_config:
             raise ValueError("No ensemble config loaded")
@@ -137,14 +162,17 @@ class Conductor:
         if not self._session:
             raise RuntimeError("Conductor session not initialized. Call start() first.")
 
-        # Create and verify agents
+        results = EnsembleResult()
+        pending: dict[str, AgentClient] = {}
         for agent_name, agent_config in self.ensemble_config.agents.items():
-            # if agent exists
-            if agent_name in self.agents:
+            existing = self.agents.get(agent_name)
+            if existing is not None:
+                results[agent_name] = AgentResult(
+                    agent_name=agent_name, success=True, body=existing.connection.info
+                )
                 continue
-
             connection = AgentConnection(name=agent_name, address=agent_config.api_url)
-            agent_client = AgentClient(
+            pending[agent_name] = AgentClient(
                 connection,
                 session=self._session,
                 request_timeout=self.config.request_timeout,
@@ -152,25 +180,108 @@ class Conductor:
                 stop_timeout=self.config.stop_timeout,
             )
 
-            # Verify connectivity
-            future = asyncio.run_coroutine_threadsafe(
-                agent_client.is_online(), self._loop
-            )
-            if not future.result(
-                timeout=self.config.request_timeout + _FAN_OUT_MARGIN_S
-            ):
-                raise ConnectionError(
-                    f"Agent {agent_name} is not reachable at {agent_client.base_url}"
+        ensemble_agents = self.ensemble_config.agents
+        budget = (
+            _SETUP_CHECK_REQUESTS * self.config.request_timeout + _SETUP_CHECK_MARGIN_S
+        )
+
+        async def check_one(client: AgentClient) -> AgentResult:
+            expected = ensemble_agents[client.connection.name].instance_name
+            try:
+                return await asyncio.wait_for(
+                    self._check_agent(client, expected), timeout=budget
+                )
+            except TimeoutError:
+                client.connection.ok = False
+                return AgentResult(
+                    agent_name=client.connection.name,
+                    success=False,
+                    error=f"no answer from {client.base_url} within {budget:g} s",
+                    error_code=UNREACHABLE,
                 )
 
-            self.agents[agent_name] = agent_client
-            self._start_heartbeat(agent_client)
+        async def check_all() -> list[AgentResult]:
+            return await asyncio.gather(*(check_one(c) for c in pending.values()))
 
-        # if getattr(self.config, "reset_agents_on_startup", False):
-        #     self._logger.info("Resetting all agents on startup")
-        #     self.reset_all_agents()
+        assert self._loop is not None
+        future = asyncio.run_coroutine_threadsafe(check_all(), self._loop)
+        checked = future.result(timeout=budget + _FAN_OUT_MARGIN_S)
 
+        for (agent_name, client), result in zip(pending.items(), checked, strict=True):
+            results[agent_name] = result
+            if result.success:
+                self.agents[agent_name] = client
+                self._start_heartbeat(client)
+
+        # Keep the ensemble order, whichever agents were set up before
+        results = EnsembleResult(
+            (name, results[name]) for name in self.ensemble_config.agents
+        )
+        if results.failed:
+            failure = EnsembleError("setup_agents", results)
+            self._logger.error(str(failure))
+            if raise_on_failure:
+                raise failure
         self._logger.info(f"Agent connections setup complete (n={len(self.agents)})")
+        return results
+
+    @staticmethod
+    async def _check_agent(
+        client: AgentClient, expected_name: str | None
+    ) -> AgentResult:
+        """Check that an agent answers and speaks this API; see ``setup_agents``."""
+        name = client.connection.name
+
+        def failed(error: str, code: str, status: int | None = None) -> AgentResult:
+            return AgentResult(
+                agent_name=name,
+                success=False,
+                status_code=status,
+                error=error,
+                error_code=code,
+            )
+
+        try:
+            await client.get_agent_status()
+        except Exception as e:  # noqa: BLE001
+            client.connection.ok = False
+            return failed(
+                f"not reachable at {client.base_url}: {type(e).__name__}: {e}",
+                UNREACHABLE,
+                getattr(e, "status", None),
+            )
+
+        try:
+            info = await client.get_agent_info()
+        except aiohttp.ClientResponseError as e:
+            if e.status == 404:
+                return failed(
+                    "agent has no /agent/info (older rpi-camera-ensemble); "
+                    f"update it to API schema version {API_SCHEMA_VERSION}",
+                    INCOMPATIBLE_AGENT,
+                    e.status,
+                )
+            return failed(f"/agent/info failed: {e}", UNREACHABLE, e.status)
+        except Exception as e:  # noqa: BLE001
+            return failed(f"/agent/info failed: {type(e).__name__}: {e}", UNREACHABLE)
+
+        version = info.get("api_schema_version") if isinstance(info, dict) else None
+        if version != API_SCHEMA_VERSION:
+            return failed(
+                f"agent speaks API schema version {version} "
+                f"(rce {info.get('rce_version')}), the conductor "
+                f"{API_SCHEMA_VERSION} (rce {__version__}); "
+                "install the same release on both",
+                INCOMPATIBLE_AGENT,
+            )
+        reported = info.get("instance_name")
+        if expected_name is not None and reported != expected_name:
+            return failed(
+                f"agent at {client.base_url} is {reported!r}, "
+                f"the ensemble entry names {expected_name!r}",
+                WRONG_AGENT,
+            )
+        return AgentResult(agent_name=name, success=True, status_code=200, body=info)
 
     def to_acquisition_template(self) -> EnsembleAcquisitionConfig:
         """Return a deep copy of the ensemble config with session data stripped out."""

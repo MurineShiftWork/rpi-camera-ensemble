@@ -5,10 +5,11 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from rpi_camera_ensemble import API_PREFIX
+from rpi_camera_ensemble import API_PREFIX, API_SCHEMA_VERSION, __version__
 from rpi_camera_ensemble.acquisition.process.manager import AcquisitionProcessManager
 from rpi_camera_ensemble.agent.agent_api_interface import AgentAPIInterface
 from rpi_camera_ensemble.agent.api_thread import AgentAPIThread
+from rpi_camera_ensemble.agent.capabilities import detect_capabilities
 from rpi_camera_ensemble.agent.maintenance_threads import (
     MaintenanceLogCheck,
 )
@@ -17,7 +18,10 @@ from rpi_camera_ensemble.config.acquisition import (
     AgentAcquisitionRequest,
 )
 from rpi_camera_ensemble.config.agent import AgentConfig
-from rpi_camera_ensemble.config.api_models import AgentStatusResponse
+from rpi_camera_ensemble.config.api_models import (
+    AgentInfoResponse,
+    AgentStatusResponse,
+)
 from rpi_camera_ensemble.utils import (
     FORMAT_DATETIME_FOR_FILENAME,
     get_data_dir_disk_usage,
@@ -57,6 +61,7 @@ class Agent:
             log_level=self.config.log_level,
         )
         self._ensure_dirs()
+        self.capabilities = detect_capabilities()
         self.acquisition_process_mgr = AcquisitionProcessManager(
             instance_name=config.instance_name
         )
@@ -68,6 +73,16 @@ class Agent:
     def uptime(self) -> timedelta:
         """Uptime as timedelta"""
         return datetime.now() - self._time_init
+
+    @property
+    def info(self) -> AgentInfoResponse:
+        """Version, API contract, name and capabilities of this agent."""
+        return AgentInfoResponse(
+            rce_version=__version__,
+            api_schema_version=API_SCHEMA_VERSION,
+            instance_name=self.config.instance_name,
+            capabilities=self.capabilities,
+        )
 
     @property
     def status(self) -> AgentStatusResponse:

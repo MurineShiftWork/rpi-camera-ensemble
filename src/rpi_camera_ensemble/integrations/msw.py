@@ -8,9 +8,11 @@ Agent failures never raise: every command runs with ``raise_on_failure=False`` a
 each ``AgentResult`` becomes the unit's result. Only invalid settings or units raise
 (``CameraConfigError``, from ``configure``).
 
-An agent that does not answer during ``preflight`` is reported ``missing`` and left
-out of the ensemble config the conductor uses, so it is never sent a command or
-written into the session YAML. The videos stay on the Pis, so ``files`` is empty and
+An agent that does not answer during ``preflight`` is reported ``missing``; one the
+conductor refuses at setup (another API schema version or instance name) is reported
+``failed`` with the conductor's ``error_code``. Either is left out of the ensemble
+config the conductor uses, so it is never sent a command or written into the session
+YAML. The videos stay on the Pis, so ``files`` is empty and
 ``extra`` names the host and the acquisition path under the agent's data root.
 
 Requires the ``msw`` extra.
@@ -38,6 +40,7 @@ from msw_plugin_api.camera import (
 
 from rpi_camera_ensemble import __version__
 from rpi_camera_ensemble.conductor.agent_client import agent_base_url
+from rpi_camera_ensemble.conductor.models import UNREACHABLE
 from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
 from rpi_camera_ensemble.config.conductor import ConductorConfig
 
@@ -50,8 +53,8 @@ SETTINGS_KEYS = frozenset({"config", "data_dir"})
 
 # Error codes for failures without an agent reply code. Agent replies carry
 # `wrong_state`, `uuid_mismatch`, `invalid_request`, `acquisition_failed` or
-# `insufficient_storage`; older agents only give the HTTP status.
-UNREACHABLE = "unreachable"
+# `insufficient_storage`; older agents only give the HTTP status. Setup failures
+# carry `unreachable`, `incompatible_agent` or `wrong_agent`.
 CONDUCTOR_ERROR = "conductor_error"
 AGENT_UNHEALTHY = "agent_unhealthy"
 _CODE_BY_STATUS = {
@@ -78,7 +81,7 @@ def agent_host(api_url: str) -> str:
 
 
 def _error_code(result: AgentResult) -> str:
-    code = (result.body or {}).get("error_code")
+    code = result.error_code or (result.body or {}).get("error_code")
     if code:
         return str(code)
     if result.status_code is None:
@@ -95,6 +98,13 @@ class _Unit:
         self.host = host
         # set by preflight when the agent did not answer
         self.missing_error: str | None = None
+        # set by preflight when the conductor refused the agent at setup
+        self.refused: AgentResult | None = None
+
+    @property
+    def excluded(self) -> bool:
+        """Left out of the conductor's ensemble: missing or refused at setup."""
+        return self.missing_error is not None or self.refused is not None
 
 
 class RceBackend:
@@ -242,7 +252,10 @@ class RceBackend:
             extra=self._extra(unit, **more),
         )
 
-    def _missing(self, unit: _Unit) -> UnitResult:
+    def _excluded(self, unit: _Unit) -> UnitResult:
+        """Result of a unit whose agent was left out at setup."""
+        if unit.refused is not None:
+            return self._failed(unit, "setup_agents", unit.refused)
         return self._result(
             unit, UNIT_MISSING, unit.missing_error or "agent not reachable", UNREACHABLE
         )
@@ -250,8 +263,8 @@ class RceBackend:
     def _all_failed(self, error: Exception, step: str) -> list[UnitResult]:
         log.error("rce %s failed: %s", step, error, exc_info=True)
         return [
-            self._missing(unit)
-            if unit.missing_error
+            self._excluded(unit)
+            if unit.excluded
             else self._result(
                 unit,
                 UNIT_FAILED,
@@ -270,14 +283,16 @@ class RceBackend:
         return self._ensemble
 
     def _connect(self) -> Any:
-        """Create and start a conductor and set up every reachable agent.
+        """Create and start a conductor and set up every agent it accepts.
 
-        An agent that does not answer is marked missing and removed from the
-        conductor's ensemble config, then setup goes on with the others.
+        An agent that does not answer is marked missing, one the conductor
+        refuses is marked refused; both are removed from the conductor's ensemble
+        config and setup goes on with the others.
         """
         ensemble = self._require_configured().model_copy(deep=True)
         for unit in self._units:
             unit.missing_error = None
+            unit.refused = None
 
         conductor_config = ConductorConfig(data_dir=self._data_dir)
         root = logging.getLogger()
@@ -294,22 +309,18 @@ class RceBackend:
         self._conductor = conductor
         conductor.start()
 
-        while True:
-            try:
-                conductor.setup_agents()
-                break
-            except (ConnectionError, TimeoutError) as e:
-                pending = [a for a in ensemble.agents if a not in conductor.agents]
-                if not pending:
-                    raise
-                agent = pending[0]
-                log.warning("rce agent %s not reachable: %s", agent, e)
-                for unit in self._units:
-                    if unit.agent == agent:
-                        unit.missing_error = str(e) or "agent not reachable"
-                del ensemble.agents[agent]
-                if not ensemble.agents:
-                    break
+        results = conductor.setup_agents(raise_on_failure=False)
+        for agent in results.failed:
+            result = results[agent]
+            log.warning("rce agent %s left out: %s", agent, result.error)
+            for unit in self._units:
+                if unit.agent != agent:
+                    continue
+                if result.error_code == UNREACHABLE:
+                    unit.missing_error = result.error or "agent not reachable"
+                else:
+                    unit.refused = result
+            ensemble.agents.pop(agent, None)
         return conductor
 
     def _disconnect(self) -> None:
@@ -339,8 +350,8 @@ class RceBackend:
 
         results = []
         for unit in self._units:
-            if unit.missing_error:
-                results.append(self._missing(unit))
+            if unit.excluded:
+                results.append(self._excluded(unit))
                 continue
             status = statuses.get(unit.agent)
             if status is None or not status.ok:
@@ -407,8 +418,8 @@ class RceBackend:
 
         out = []
         for unit in self._units:
-            if unit.missing_error:
-                out.append(self._missing(unit))
+            if unit.excluded:
+                out.append(self._excluded(unit))
             elif unit.agent in failures:
                 step, result = failures[unit.agent]
                 out.append(self._failed(unit, step, result))
@@ -425,8 +436,8 @@ class RceBackend:
         if conductor is None or not conductor.stop_pending:
             # nothing was initialised, so there is nothing to stop or save
             return [
-                self._missing(unit)
-                if unit.missing_error
+                self._excluded(unit)
+                if unit.excluded
                 else self._result(unit, UNIT_STOPPED)
                 for unit in self._units
             ]
@@ -440,8 +451,8 @@ class RceBackend:
         session = self._session_extra()
         for unit in self._units:
             result = results.get(unit.agent)
-            if unit.missing_error:
-                out.append(self._missing(unit))
+            if unit.excluded:
+                out.append(self._excluded(unit))
             elif result is None:
                 out.append(
                     self._result(

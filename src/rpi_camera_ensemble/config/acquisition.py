@@ -100,9 +100,14 @@ class AcquisitionSettings(ConfigMixin, StrictModel):
 
 
 class AgentAcquisitionConfig(ConfigMixin, StrictModel):
-    """Per-agent endpoint URL and camera configuration stored in the ensemble YAML."""
+    """Per-agent endpoint URL and camera configuration stored in the ensemble YAML.
+
+    ``instance_name``, when set, is the name in the agent's own config; the
+    conductor refuses an agent at ``api_url`` that reports another one.
+    """
 
     api_url: str  # e.g. "http://192.0.2.111:8876/{API_PREFIX}"
+    instance_name: str | None = None
     camera_config: CameraConfig
 
 

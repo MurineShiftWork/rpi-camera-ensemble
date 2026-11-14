@@ -23,6 +23,9 @@ from rpi_camera_ensemble.acquisition.process.manager import (
 from rpi_camera_ensemble.conductor.agent_client import AgentClient, agent_base_url
 from rpi_camera_ensemble.conductor.conductor import Conductor
 from rpi_camera_ensemble.conductor.models import (
+    INCOMPATIBLE_AGENT,
+    UNREACHABLE,
+    WRONG_AGENT,
     AgentConnection,
     AgentResult,
     EnsembleError,
@@ -78,8 +81,15 @@ def test_default_timeouts_exceed_the_agent_budgets():
 class _FakeAgent:
     """Minimal agent API; records the requests it sees."""
 
-    def __init__(self, status: int = 200):
+    def __init__(self, status: int = 200, info: dict | None = None, delay: float = 0.0):
         self.status = status
+        self.delay = delay  # seconds before every answer
+        # None answers /agent/info with 404, like agents before the endpoint
+        self.info = (
+            {"rce_version": "x", "api_schema_version": 1, "instance_name": "cam01"}
+            if info is None
+            else info
+        )
         self.requests: list[tuple[str, str]] = []
         self._loop = asyncio.new_event_loop()
         self._runner: web.AppRunner | None = None
@@ -90,8 +100,11 @@ class _FakeAgent:
 
     async def _handle(self, request: web.Request) -> web.Response:
         self.requests.append((request.path, request.query_string))
+        await asyncio.sleep(self.delay)
         if request.path == "/api/v1/agent/logs":
             return web.json_response({"lines": []})
+        if request.path == "/api/v1/agent/info" and self.info:
+            return web.json_response(self.info)
         if request.path != "/api/v1/agent/status":
             return web.json_response({"detail": "Not Found"}, status=404)
         return web.json_response({"instance_name": "cam01"}, status=self.status)
@@ -149,11 +162,11 @@ def test_get_agent_logs_sends_limit():
 # Conductor
 
 
-def _ensemble(*urls: str) -> EnsembleAcquisitionConfig:
+def _ensemble(*urls: str, **entry) -> EnsembleAcquisitionConfig:
     return EnsembleAcquisitionConfig.model_validate(
         {
             "agents": {
-                f"cam0{i + 1}": {"api_url": url, "camera_config": {}}
+                f"cam0{i + 1}": {"api_url": url, "camera_config": {}, **entry}
                 for i, url in enumerate(urls)
             }
         }
@@ -198,6 +211,85 @@ def test_setup_agents_without_heartbeat(make_conductor):
         )
         conductor.setup_agents()
         assert conductor._heartbeat_tasks == {}
+
+
+def test_setup_agents_reads_agent_info(make_conductor):
+    with _FakeAgent() as agent:
+        conductor = make_conductor(
+            _ensemble(f"127.0.0.1:{agent.port}", instance_name="cam01"),
+            enable_heartbeat=False,
+        )
+        results = conductor.setup_agents()
+        assert results.ok
+        assert results["cam01"].body["instance_name"] == "cam01"
+        assert conductor.agents["cam01"].connection.info["api_schema_version"] == 1
+        # a second call keeps the agent and reports it again
+        assert conductor.setup_agents().ok
+
+
+@pytest.mark.parametrize(
+    "info, entry, code, words",
+    [
+        (
+            {"api_schema_version": 2, "instance_name": "cam01", "rce_version": "9"},
+            {},
+            INCOMPATIBLE_AGENT,
+            "API schema version 2",
+        ),
+        ({}, {}, INCOMPATIBLE_AGENT, "has no /agent/info"),
+        (
+            {"api_schema_version": 1, "instance_name": "cam09", "rce_version": "x"},
+            {"instance_name": "cam01"},
+            WRONG_AGENT,
+            "'cam09'",
+        ),
+    ],
+)
+def test_setup_agents_refuses_incompatible_agent(
+    make_conductor, info, entry, code, words
+):
+    with _FakeAgent(info=info) as bad, _FakeAgent() as good:
+        conductor = make_conductor(
+            _ensemble(f"127.0.0.1:{bad.port}", f"127.0.0.1:{good.port}", **entry),
+            enable_heartbeat=False,
+        )
+        with pytest.raises(EnsembleError, match="setup_agents failed on 1/2") as exc:
+            conductor.setup_agents()
+        result = exc.value.results["cam01"]
+        assert result.error_code == code
+        assert words in result.error
+        # the refused agent is left out, the other one is set up
+        assert set(conductor.agents) == {"cam02"}
+
+
+def test_setup_agents_unreachable_without_raising(make_conductor):
+    with _FakeAgent(status=503) as agent:
+        conductor = make_conductor(
+            _ensemble(f"127.0.0.1:{agent.port}"), enable_heartbeat=False
+        )
+        results = conductor.setup_agents(raise_on_failure=False)
+        assert results.failed == ["cam01"]
+        assert results["cam01"].error_code == UNREACHABLE
+        assert results["cam01"].status_code == 503
+        assert conductor.agents == {}
+
+
+def test_setup_agents_bounds_a_slow_agent(make_conductor, monkeypatch):
+    # every request answers within request_timeout, the whole check does not
+    monkeypatch.setattr(conductor_module, "_SETUP_CHECK_REQUESTS", 1)
+    monkeypatch.setattr(conductor_module, "_SETUP_CHECK_MARGIN_S", 0.1)
+    with _FakeAgent(delay=0.6) as slow, _FakeAgent() as good:
+        conductor = make_conductor(
+            _ensemble(f"127.0.0.1:{slow.port}", f"127.0.0.1:{good.port}"),
+            enable_heartbeat=False,
+            request_timeout=1.0,
+        )
+        with pytest.raises(EnsembleError, match="setup_agents failed on 1/2") as exc:
+            conductor.setup_agents()
+        result = exc.value.results["cam01"]
+        assert result.error_code == UNREACHABLE
+        assert "within 1.1 s" in result.error
+        assert set(conductor.agents) == {"cam02"}
 
 
 class _SlowAgent:

@@ -1,9 +1,9 @@
 from enum import StrEnum
 from typing import Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Field, model_validator
 
-from rpi_camera_ensemble.config._mixin import ConfigMixin
+from rpi_camera_ensemble.config._mixin import ConfigMixin, StrictModel
 from rpi_camera_ensemble.config.camera.picamera2_impl import Picamera2Params
 
 
@@ -38,7 +38,7 @@ class CameraStatus(StrEnum):
     ERROR = "error"
 
 
-class TTLParams(BaseModel):
+class TTLParams(StrictModel):
     """GPIO pin and timing settings for TTL frame-sync pulses.
 
     ``out_pin`` emits a pulse on every encoded frame; ``in_pin`` records edge
@@ -54,7 +54,7 @@ class TTLParams(BaseModel):
     out_mode: TTLOutMode = TTLOutMode.QUEUE
 
 
-class CameraConfig(ConfigMixin, BaseModel):
+class CameraConfig(ConfigMixin, StrictModel):
     """Camera backend selection, warmup policy, and TTL sync settings for one agent.
 
     The instance name is supplied by the ``agents`` dict key in

@@ -456,3 +456,11 @@ def test_failure_status_code_by_error_code():
     assert failure_status_code(INVALID_REQUEST) == 422
     assert failure_status_code(ACQUISITION_FAILED) == 503
     assert failure_status_code(INSUFFICIENT_STORAGE) == 507
+
+
+def test_post_acquisition_init_unknown_key_is_422(client):
+    payload = {**_INIT_PAYLOAD, "settings": {"max_duration": 5}}
+    r = client.post(f"{API_PREFIX}/agent/acquisition/init", json=payload)
+    assert r.status_code == 422
+    assert r.json()["success"] is False
+    assert "max_duration" in r.json()["error"]

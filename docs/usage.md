@@ -6,6 +6,12 @@ Camera parameters are nested under each agent's `camera_config` key in the ensem
 YAML. All fields have defaults, so you only need to specify what differs from the
 defaults.
 
+Config files and API requests are checked strictly: a key the model does not know is
+a validation error, so a misspelt field fails loudly instead of falling back to its
+default. The ensemble YAML may carry `schema_version` (currently 1; a file without it
+is read as version 1). A file with a newer `schema_version` than the installed
+release supports is refused with an error asking to update rpi-camera-ensemble.
+
 ### Resolution and framerate
 
 ```yaml

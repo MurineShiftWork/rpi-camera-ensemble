@@ -1,7 +1,9 @@
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from rpi_camera_ensemble.config._mixin import StrictModel
 
 # Enums
 
@@ -21,7 +23,7 @@ class Picamera2VideoEncoder(StrEnum):
 # Picamera2
 
 
-class Picamera2StreamParams(BaseModel):
+class Picamera2StreamParams(StrictModel):
     """Network streaming configuration."""
 
     # 'lores' camera config
@@ -38,7 +40,7 @@ class Picamera2StreamParams(BaseModel):
     max_framerate: int = Field(default=20, ge=1)
 
 
-class Picamera2EncoderParams(BaseModel):
+class Picamera2EncoderParams(StrictModel):
     """Video encoder configuration."""
 
     bitrate: int = Field(
@@ -62,7 +64,7 @@ class Picamera2EncoderParams(BaseModel):
             self.bitrate = 10_000_000
 
 
-class Picamera2Controls(BaseModel):
+class Picamera2Controls(StrictModel):
     """Picamera2 runtime controls."""
 
     # Get values for obscure params from GUI elements in:
@@ -81,7 +83,7 @@ class Picamera2Controls(BaseModel):
     Saturation: float | None = 0  # 0=greyscale
 
 
-class Picamera2ParamsToFreeze(BaseModel):
+class Picamera2ParamsToFreeze(StrictModel):
     """Picamera2 parameters to freeze before recording."""
 
     AeEnable: bool = False
@@ -97,7 +99,7 @@ class Picamera2ParamsToFreeze(BaseModel):
     # Saturation: int | None = None
 
 
-class Picamera2VideoConfig(BaseModel):
+class Picamera2VideoConfig(StrictModel):
     """Picamera2 video configuration."""
 
     # use_case: str = "video"  # "video", "still", etc.
@@ -121,7 +123,7 @@ class Picamera2VideoConfig(BaseModel):
     # lores = ({"size": STREAM_RESOLUTION, "format": "YUV420"},)
 
 
-class Picamera2Params(BaseModel):
+class Picamera2Params(StrictModel):
     """Picamera2-specific parameters."""
 
     # Main stream params that need to be matched to settings in code

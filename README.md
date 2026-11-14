@@ -116,11 +116,14 @@ the `/api/v1` prefix (`http://host:port/api/v1` and the older `http://host:port/
 also work):
 
 ```yaml
+schema_version: 1
 agents:
   cam01:
-    api_url: http://192.168.1.10:8876
+    api_url: http://cam01.local:8876
+    camera_config: {}
   cam02:
-    api_url: http://192.168.1.11:8876
+    api_url: http://cam02.local:8876
+    camera_config: {}
 ```
 
 ### msw camera backend

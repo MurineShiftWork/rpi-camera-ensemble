@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 from uuid import UUID
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 T = TypeVar("T", bound="ConfigMixin")  # TODO: still issues with mypy types
 
@@ -26,6 +26,17 @@ if TYPE_CHECKING:
         def create_default_file(
             cls: type[T], path: Path | str, **overrides: Any
         ) -> T: ...
+
+
+class StrictModel(BaseModel):
+    """Base of the input models: config files and API request bodies.
+
+    Unknown keys are an error, so a misspelt field fails validation instead of
+    being dropped in favour of its default. Response models stay tolerant
+    (pydantic's default) so a client can read replies of a newer agent.
+    """
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class ConfigMixin:

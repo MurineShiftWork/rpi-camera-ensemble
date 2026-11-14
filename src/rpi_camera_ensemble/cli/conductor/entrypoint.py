@@ -10,6 +10,8 @@ from rpi_camera_ensemble.conductor.models import EnsembleError
 from rpi_camera_ensemble.config.conductor import ConductorConfig
 
 _ENSEMBLE_TEMPLATE = """\
+schema_version: 1
+
 settings:
   max_recording_duration_sec: 10800.0
 

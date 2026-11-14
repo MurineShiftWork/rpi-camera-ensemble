@@ -6,9 +6,9 @@ from typing import Any, Self, cast
 from uuid import UUID, uuid4
 
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
-from rpi_camera_ensemble.config._mixin import ConfigMixin
+from rpi_camera_ensemble.config._mixin import ConfigMixin, StrictModel
 from rpi_camera_ensemble.config.camera.camera import CameraConfig
 from rpi_camera_ensemble.utils import datetime_now_str, resolve_path
 
@@ -72,8 +72,12 @@ class AcquisitionPaths:
 
 # Acquisition
 
+# Format version of the ensemble YAML. A file without ``schema_version`` is version 1;
+# a file from a newer release is refused rather than read with keys dropped.
+ENSEMBLE_SCHEMA_VERSION = 1
 
-class AcquisitionSession(ConfigMixin, BaseModel):
+
+class AcquisitionSession(ConfigMixin, StrictModel):
     """Runtime session metadata (auto-generated)."""
 
     acquisition_path: Path
@@ -89,20 +93,20 @@ class AcquisitionSession(ConfigMixin, BaseModel):
         return values
 
 
-class AcquisitionSettings(ConfigMixin, BaseModel):
+class AcquisitionSettings(ConfigMixin, StrictModel):
     """Shared acquisition settings applied to every agent in the ensemble."""
 
     max_recording_duration_sec: float = Field(default=3600 * 3.0, ge=1, le=3600 * 24.0)
 
 
-class AgentAcquisitionConfig(ConfigMixin, BaseModel):
+class AgentAcquisitionConfig(ConfigMixin, StrictModel):
     """Per-agent endpoint URL and camera configuration stored in the ensemble YAML."""
 
     api_url: str  # e.g. "http://192.0.2.111:8876/{API_PREFIX}"
     camera_config: CameraConfig
 
 
-class EnsembleAcquisitionConfig(ConfigMixin, BaseModel):
+class EnsembleAcquisitionConfig(ConfigMixin, StrictModel):
     """Top-level ensemble config: shared settings plus per-agent acquisition configs.
 
     Load from YAML with ``EnsembleAcquisitionConfig.from_yaml(path)``.
@@ -110,11 +114,23 @@ class EnsembleAcquisitionConfig(ConfigMixin, BaseModel):
     attach a unique session UUID and start time.
     """
 
+    schema_version: int = Field(default=ENSEMBLE_SCHEMA_VERSION, ge=1)
     settings: AcquisitionSettings = Field(default_factory=AcquisitionSettings)
     agents: dict[str, AgentAcquisitionConfig]  # {instance_name: config}
 
     # Runtime only (excluded from template YAML)
     session: AcquisitionSession | None = Field(default=None)
+
+    @field_validator("schema_version")
+    @classmethod
+    def _supported_schema_version(cls, v: int) -> int:
+        if v > ENSEMBLE_SCHEMA_VERSION:
+            raise ValueError(
+                f"ensemble config schema_version {v} is newer than this "
+                f"rpi-camera-ensemble supports ({ENSEMBLE_SCHEMA_VERSION}); "
+                "update rpi-camera-ensemble"
+            )
+        return v
 
     @model_validator(mode="after")
     def validate_agents(self) -> Self:
@@ -188,7 +204,7 @@ class EnsembleAcquisitionConfig(ConfigMixin, BaseModel):
 # Agent API request model for Acquisition
 
 
-class AgentAcquisitionRequest(ConfigMixin, BaseModel):
+class AgentAcquisitionRequest(ConfigMixin, StrictModel):
     """What gets POSTed to agent."""
 
     session: AcquisitionSession

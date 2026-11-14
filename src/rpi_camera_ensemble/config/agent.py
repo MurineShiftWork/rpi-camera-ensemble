@@ -1,11 +1,11 @@
 from pathlib import Path
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Field, field_validator
 
-from rpi_camera_ensemble.config._mixin import ConfigMixin
+from rpi_camera_ensemble.config._mixin import ConfigMixin, StrictModel
 
 
-class AgentConfig(ConfigMixin, BaseModel):
+class AgentConfig(ConfigMixin, StrictModel):
     """Configuration for the per-RPi agent process (API host, directories, logging).
 
     Load from YAML with ``AgentConfig.from_yaml(path)`` or generate a template

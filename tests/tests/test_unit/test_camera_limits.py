@@ -144,11 +144,49 @@ def test_frames_counted_when_buffer_cannot_grow(picamera_modules, monkeypatch, c
     def no_memory(*args, **kwargs):
         raise MemoryError
 
-    monkeypatch.setattr(encoder_mod.np, "full", no_memory)
+    monkeypatch.setattr(encoder_mod.np, "empty", no_memory)
     for i in range(5):
         enc._store_timestamp(FakeRequest(i))
+        if enc._prefetch is not None:
+            enc._prefetch.join()
     assert enc.frame_count == 2 and enc.frames_not_stored == 3
     assert enc.last_monotonic_ns is not None
     assert "No memory for more frame timestamps" in caplog.text
     assert enc.get_timestamps().shape == (2, 2)
     assert "3 frames have no timestamp row" in caplog.text
+
+
+def test_next_chunk_is_prepared_off_the_camera_thread(picamera_modules, monkeypatch):
+    encoder_mod, _ = picamera_modules
+    enc = encoder_mod.TimestampH264Encoder(chunk_frames=4)
+    threads = []
+    new_chunk = enc._new_chunk
+
+    def recording_new_chunk():
+        threads.append(encoder_mod.threading.current_thread().name)
+        return new_chunk()
+
+    monkeypatch.setattr(enc, "_new_chunk", recording_new_chunk)
+    for i in range(2):  # half of the first chunk: the next one is prepared
+        enc._store_timestamp(FakeRequest(i))
+    enc._prefetch.join()
+    spare = enc._spare
+    assert spare is not None and (spare == -1).all()
+    assert threads == ["timestamp-chunk"]
+
+    for i in range(2, 5):  # crossing the boundary swaps the spare in
+        enc._store_timestamp(FakeRequest(i))
+    assert enc._chunks[1] is spare and enc._spare is None
+    enc._prefetch.join()
+    assert threads == ["timestamp-chunk"]  # nothing allocated on the camera thread
+    assert enc.get_timestamps()[:, 0].tolist() == [0, 1, 2, 3, 4]
+
+
+def test_boundary_allocates_when_no_chunk_is_ready(picamera_modules, monkeypatch):
+    encoder_mod, _ = picamera_modules
+    enc = encoder_mod.TimestampH264Encoder(chunk_frames=4)
+    monkeypatch.setattr(enc, "_start_prefetch", lambda: None)
+    for i in range(9):
+        enc._store_timestamp(FakeRequest(i))
+    assert len(enc._chunks) == 3 and enc.frame_count == 9
+    assert enc.get_timestamps()[:, 0].tolist() == list(range(9))

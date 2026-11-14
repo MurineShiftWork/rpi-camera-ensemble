@@ -1,5 +1,6 @@
 import logging
 import sys
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -20,7 +21,17 @@ from rpi_camera_ensemble.utils.atomic import atomic_savez
 # Rows per timestamp chunk: 30 min at 200 fps, 5.8 MB. Chunks are appended as frames
 # arrive, so there is no frame limit; growing one array instead would copy every row
 # recorded so far inside the camera thread.
+#
+# The buffer is bounded only by memory. On Linux, with the default memory overcommit,
+# an allocation that does not fit is not refused with MemoryError: the pages are
+# committed while the chunk is filled and the OOM killer ends a process instead. So
+# `frames_not_stored` (frames counted without a row, after a MemoryError) is
+# effectively unreachable there; it guards platforms or limits (ulimit -v, strict
+# overcommit) that do refuse allocations.
 CHUNK_FRAMES = 360_000
+# Rows filled per step when preparing a chunk; between steps the GIL is free for the
+# camera thread.
+_FILL_ROWS = 16_384
 
 
 class TimestampH264Encoder(H264Encoder):
@@ -62,6 +73,11 @@ class TimestampH264Encoder(H264Encoder):
         # Rows (sensor_ts, monotonic_ts); the last chunk is filled up to _pos
         self._chunks: list[np.ndarray] = []
         self._pos = 0
+        # The next chunk, prepared by a background thread once the current one is
+        # half full, so the camera thread only swaps it in at the boundary
+        self._spare: np.ndarray | None = None
+        self._spare_lock = threading.Lock()
+        self._prefetch: threading.Thread | None = None
         if not self._add_chunk():
             raise MemoryError("no memory for the frame timestamp buffer")
 
@@ -97,11 +113,45 @@ class TimestampH264Encoder(H264Encoder):
         self._chunks[-1][self._pos] = (sensor_ts, monotonic_ts)
         self._pos += 1
         self.frame_count += 1
+        if self._pos == max(1, self.chunk_frames // 2):
+            self._start_prefetch()
+
+    def _new_chunk(self) -> np.ndarray:
+        """An empty chunk (rows of -1), filled in steps; raises MemoryError."""
+        chunk = np.empty((self.chunk_frames, 2), dtype=np.int64)
+        for start in range(0, self.chunk_frames, _FILL_ROWS):
+            chunk[start : start + _FILL_ROWS] = -1
+        return chunk
+
+    def _start_prefetch(self) -> None:
+        """Prepare the next chunk in a background thread, unless one is pending."""
+        if self._spare is not None or (
+            self._prefetch is not None and self._prefetch.is_alive()
+        ):
+            return
+        self._prefetch = threading.Thread(
+            target=self._prefetch_chunk, name="timestamp-chunk", daemon=True
+        )
+        self._prefetch.start()
+
+    def _prefetch_chunk(self) -> None:
+        try:
+            chunk = self._new_chunk()
+        except MemoryError:
+            return  # the camera thread retries at the boundary and logs the failure
+        with self._spare_lock:
+            self._spare = chunk
 
     def _add_chunk(self) -> bool:
-        """Append an empty chunk; False (logged once) when there is no memory."""
+        """Append the prepared chunk, or a new one if none is ready yet.
+
+        Returns False (logged once) when there is no memory.
+        """
+        with self._spare_lock:
+            chunk, self._spare = self._spare, None
         try:
-            chunk = np.full((self.chunk_frames, 2), -1, dtype=np.int64)
+            if chunk is None:
+                chunk = self._new_chunk()
         except MemoryError:
             if not self.frames_not_stored:
                 self.logger.error(

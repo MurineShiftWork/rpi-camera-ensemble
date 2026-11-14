@@ -61,7 +61,6 @@ packages = ["src/rpi_camera_ensemble"]
 include = [
     "/src/rpi_camera_ensemble",
     "/tests",
-    "/configs",
     "/examples",
     "/README.md",
     "/LICENSE",

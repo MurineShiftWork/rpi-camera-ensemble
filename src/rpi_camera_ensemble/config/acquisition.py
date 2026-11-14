@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from rpi_camera_ensemble import naming
 from rpi_camera_ensemble.config._mixin import ConfigMixin, StrictModel
 from rpi_camera_ensemble.config.camera.camera import CameraConfig
 from rpi_camera_ensemble.utils import datetime_now_str, resolve_path
@@ -17,11 +18,12 @@ from rpi_camera_ensemble.utils import datetime_now_str, resolve_path
 
 @dataclass
 class AcquisitionPaths:
-    """
-    Path pattern:
+    """Paths of the files one agent writes for one acquisition.
+
+    Path pattern (see ``rpi_camera_ensemble.naming``):
         data_root /
             acquisition_path /
-                {basename}.rce.{instance}.{timestamp}.{filetype}.{ext}
+                {basename}.rce.{instance}.{timestamp}.{filetype}
     """
 
     data_root: str | Path
@@ -34,36 +36,34 @@ class AcquisitionPaths:
     def base_dir(self) -> Path:
         return resolve_path(self.data_root) / self.acquisition_path
 
-    def _path(self, filetype: str, ext: str) -> Path:
-        name = (
-            f"{self.basename}.rce."
-            f"{self.instance_name}.{self.timestamp}.{filetype}.{ext}"
+    def _path(self, filetype: str) -> Path:
+        return self.base_dir / naming.file_name(
+            self.basename, self.instance_name, self.timestamp, filetype
         )
-        return self.base_dir / name
 
     @property
     def video(self) -> Path:
-        return self._path("video", "h264")
+        return self._path(naming.VIDEO)
 
     @property
     def metadata(self) -> Path:
-        return self._path("meta_acq", "yaml")
+        return self._path(naming.METADATA)
 
     @property
     def ttl_in(self) -> Path:
-        return self._path("ttl_in", "npz")
+        return self._path(naming.TTL_IN)
 
     @property
     def ttl_out(self) -> Path:
-        return self._path("ttl_out", "npz")
+        return self._path(naming.TTL_OUT)
 
     @property
     def debug_acq_meta(self) -> Path:
-        return self._path("debug_acq_meta", "yaml")
+        return self._path(naming.DEBUG_ACQ_META)
 
     @property
     def debug_ttl_emitter(self) -> Path:
-        return self._path("debug_ttl_tx", "csv")
+        return self._path(naming.DEBUG_TTL_TX)
 
     def ensure_dirs(self) -> None:
         self.base_dir.mkdir(parents=True, exist_ok=True)

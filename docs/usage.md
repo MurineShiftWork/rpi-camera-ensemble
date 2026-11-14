@@ -204,11 +204,18 @@ A warning is logged when 90% of the limit is consumed.
 
 ## Output file layout
 
-Files written by each agent follow the naming pattern:
+Files written by each agent and by the conductor follow one naming pattern, built
+and parsed by `rpi_camera_ensemble.naming`:
 
 ```
-{basename}.rce.{instance_name}.{timestamp}.{filetype}.{ext}
+{basename}.rce.{component}.{timestamp}.{filetype}.{ext}
 ```
+
+`component` is `conductor` or the agent's `instance_name` (letters, digits, `-` and
+`_`). `timestamp` is the session start time, the same in every file of one run, so
+it tells runs apart: if an acquisition is restarted into the same directory,
+`load_session` reads the latest run (with a warning) and `run="YYYYmmddHHMMSS"`
+selects another; `session.runs` lists them.
 
 Example for a session named `session_01` with agents `rpi-01` and `rpi-02`:
 

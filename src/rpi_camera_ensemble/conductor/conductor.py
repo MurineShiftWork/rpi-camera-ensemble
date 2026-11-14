@@ -9,11 +9,7 @@ from uuid import UUID
 
 import aiohttp
 
-from rpi_camera_ensemble import (
-    API_SCHEMA_VERSION,
-    FORMAT_DATETIME_FOR_FILENAME,
-    __version__,
-)
+from rpi_camera_ensemble import API_SCHEMA_VERSION, __version__, naming
 from rpi_camera_ensemble.conductor.agent_client import AgentClient
 from rpi_camera_ensemble.conductor.models import (
     INCOMPATIBLE_AGENT,
@@ -561,16 +557,18 @@ class Conductor:
         if self.config.data_dir is not None:
             session = self.ensemble_config.session
             assert session is not None
-            timestamp = session.acquisition_start_time.strftime(
-                FORMAT_DATETIME_FOR_FILENAME
-            )
+            timestamp = naming.timestamp_str(session.acquisition_start_time)
             acq_dir = Path(self.config.data_dir) / acquisition_path
             acq_dir.mkdir(parents=True, exist_ok=True)
+
+            def config_path(filetype: str) -> Path:
+                return acq_dir / naming.file_name(
+                    acquisition_name, naming.CONDUCTOR, timestamp, filetype
+                )
+
             self.config_to_file(
-                filepath=acq_dir
-                / f"{acquisition_name}.rce.conductor.{timestamp}.ensemble.yaml",
-                conductor_filepath=acq_dir
-                / f"{acquisition_name}.rce.conductor.{timestamp}.cfg.yaml",
+                filepath=config_path(naming.ENSEMBLE),
+                conductor_filepath=config_path(naming.CONDUCTOR_CFG),
             )
             self._logger.info(f"Configs saved to {acq_dir}")
 

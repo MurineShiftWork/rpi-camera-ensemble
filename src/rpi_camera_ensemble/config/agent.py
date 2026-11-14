@@ -3,6 +3,7 @@ from pathlib import Path
 from pydantic import Field, field_validator
 
 from rpi_camera_ensemble.config._mixin import ConfigMixin, StrictModel
+from rpi_camera_ensemble.naming import check_agent_name
 
 
 class AgentConfig(ConfigMixin, StrictModel):
@@ -29,6 +30,12 @@ class AgentConfig(ConfigMixin, StrictModel):
     # Directories
     log_dir: Path = Path()  # Path("/home/pi/log")
     data_dir: Path = Path()  # Path("/home/pi/data")
+
+    @field_validator("instance_name")
+    @classmethod
+    def _valid_instance_name(cls, v: str) -> str:
+        # The name is part of every file name the agent writes
+        return check_agent_name(v)
 
     @field_validator("log_dir", "data_dir", mode="before")
     @staticmethod

@@ -5,7 +5,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from rpi_camera_ensemble import API_PREFIX, API_SCHEMA_VERSION, __version__
+from rpi_camera_ensemble import API_PREFIX, API_SCHEMA_VERSION, __version__, naming
 from rpi_camera_ensemble.acquisition.process.manager import AcquisitionProcessManager
 from rpi_camera_ensemble.agent.agent_api_interface import AgentAPIInterface
 from rpi_camera_ensemble.agent.api_thread import AgentAPIThread
@@ -22,10 +22,7 @@ from rpi_camera_ensemble.config.api_models import (
     AgentInfoResponse,
     AgentStatusResponse,
 )
-from rpi_camera_ensemble.utils import (
-    FORMAT_DATETIME_FOR_FILENAME,
-    get_data_dir_disk_usage,
-)
+from rpi_camera_ensemble.utils import get_data_dir_disk_usage
 from rpi_camera_ensemble.utils.log import setup_logging_to_files
 
 mp.set_start_method("spawn", force=True)
@@ -135,9 +132,7 @@ class Agent:
         )
         if acquisition_start_time is not None:
             if isinstance(acquisition_start_time, datetime):
-                acquisition_start_time = acquisition_start_time.strftime(
-                    FORMAT_DATETIME_FOR_FILENAME
-                )
+                acquisition_start_time = naming.timestamp_str(acquisition_start_time)
             paths.timestamp = acquisition_start_time
 
         paths.ensure_dirs()

@@ -18,7 +18,9 @@ from pathlib import Path
 from rpi_camera_ensemble.io.session import RCESession
 
 
-def load_session(directory: str | Path, *, load: bool = True) -> RCESession:
+def load_session(
+    directory: str | Path, *, load: bool = True, run: str | None = None
+) -> RCESession:
     """Load one RCE session directory and return a structured RCESession.
 
     This is the canonical, discoverable entry point for reading an RCE
@@ -33,6 +35,9 @@ def load_session(directory: str | Path, *, load: bool = True) -> RCESession:
     load:
         If True (default), load all files that have a loader. Pass False to
         populate only available paths without reading data.
+    run:
+        Start timestamp (``YYYYmmddHHMMSS``) of the run to read when the directory
+        holds several; default the latest. ``session.runs`` lists them.
 
     Returns
     -------
@@ -45,5 +50,7 @@ def load_session(directory: str | Path, *, load: bool = True) -> RCESession:
     ------
     NotADirectoryError
         If ``directory`` does not exist or is not a directory.
+    ValueError
+        If ``run`` is given and not found in the directory.
     """
-    return RCESession.from_directory(directory, load=load)
+    return RCESession.from_directory(directory, load=load, run=run)

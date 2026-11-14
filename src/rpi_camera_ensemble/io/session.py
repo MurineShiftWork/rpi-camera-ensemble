@@ -1,16 +1,20 @@
 """Discovery and loading logic for RCE session directories.
 
-File naming convention:
-    {anything}.rce.{component}.{timestamp}.{suffix}
+File naming convention (``rpi_camera_ensemble.naming``):
+    {basename}.rce.{component}.{timestamp}.{filetype}
 
-The prefix before .rce. is opaque to this module: only the namespace
-and extension parts are the rce package's concern.
+The basename is opaque to this module. ``component`` is ``conductor`` or any agent
+name. ``timestamp`` is the session start time, shared by every file of one run: a
+directory can hold several runs (an acquisition restarted under the same path), and
+a session is always one of them, never a mix.
 
 Usage:
     from rpi_camera_ensemble.io import RCESession
 
     session = RCESession.from_directory("/path/to/session_dir")
     session = RCESession.from_directory("/path/to/session_dir", load=False)
+    session = RCESession.from_directory(path, run="20260101120000")
+    session.runs                                 # every run in the directory
 
     session.agents["cam01"].ttl_out.loaded    # TTLData | None
     session.conductor.ensemble.loaded            # dict | None
@@ -20,13 +24,13 @@ Usage:
 from __future__ import annotations
 
 import logging
-import re
 from pathlib import Path
 from typing import Any
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from rpi_camera_ensemble import naming
 from rpi_camera_ensemble.io.models import AgentData, ConductorData, RCEFile, TTLData
 
 log = logging.getLogger(__name__)
@@ -47,24 +51,34 @@ class _SlotSpec:
 
 
 _SLOTS: dict[str, _SlotSpec] = {
-    "cfg.yaml": _SlotSpec("conductor", "cfg", _load_yaml),
-    "ensemble.yaml": _SlotSpec("conductor", "ensemble", _load_yaml),
-    "debug_acq_meta.yaml": _SlotSpec("agent", "debug_acq_meta", None),
-    "debug_ttl_tx.npz": _SlotSpec("agent", "debug_ttl_tx", TTLData.from_npz),
-    "ttl_in.npz": _SlotSpec("agent", "ttl_in", TTLData.from_npz),
-    "ttl_out.npz": _SlotSpec("agent", "ttl_out", TTLData.from_npz),
-    "video.h264": _SlotSpec("agent", "video_h264", None),
-    "video.h264.mp4": _SlotSpec("agent", "video_mp4", None),
+    naming.CONDUCTOR_CFG: _SlotSpec("conductor", "cfg", _load_yaml),
+    naming.ENSEMBLE: _SlotSpec("conductor", "ensemble", _load_yaml),
+    naming.DEBUG_ACQ_META: _SlotSpec("agent", "debug_acq_meta", None),
+    naming.DEBUG_TTL_TX: _SlotSpec("agent", "debug_ttl_tx", TTLData.from_npz),
+    naming.TTL_IN: _SlotSpec("agent", "ttl_in", TTLData.from_npz),
+    naming.TTL_OUT: _SlotSpec("agent", "ttl_out", TTLData.from_npz),
+    naming.VIDEO: _SlotSpec("agent", "video_h264", None),
+    naming.VIDEO_MP4: _SlotSpec("agent", "video_mp4", None),
 }
-
-# Match any file containing the .rce. namespace: prefix is opaque.
-_FILE_RE: re.Pattern = re.compile(
-    r"^.+\.rce\.(?P<component>conductor|rpi-[^.]+)"
-    r"\.(?P<timestamp>\d{14})\.(?P<rest>.+)$"
-)
 
 
 _CORE_AGENT_SLOTS = ("ttl_out", "ttl_in", "video_h264")
+
+
+def _scan(directory: Path) -> list[tuple[Path, naming.RceFileName]]:
+    """Every rce file in ``directory`` whose type the reader knows, sorted."""
+    found = []
+    for filepath in sorted(directory.iterdir()):
+        if not filepath.is_file():
+            continue
+        name = naming.parse_file_name(filepath.name)
+        if name is None or name.filetype not in _SLOTS:
+            continue
+        # a conductor file type under an agent name (or the reverse) is not ours
+        if (_SLOTS[name.filetype].component_type == "conductor") != name.is_conductor:
+            continue
+        found.append((filepath, name))
+    return found
 
 
 def _load_component(component: ConductorData | AgentData) -> None:
@@ -103,19 +117,24 @@ class RCESession(BaseModel):
     """Discovered and optionally loaded RCE session from a single output directory.
 
     Use ``RCESession.from_directory(path)`` to scan for ``.rce.`` files and
-    load their contents. Access data via ``session.agents["rpi-N"].ttl_out.loaded``
-    or ``session.conductor.ensemble.loaded``.
+    load their contents. Access data via ``session.agents["cam01"].ttl_out.loaded``
+    or ``session.conductor.ensemble.loaded``. ``run`` is the run (start timestamp)
+    the session holds, ``runs`` every run found in the directory.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     path: Path
+    run: str | None = None
+    runs: list[str] = Field(default_factory=list)
     conductor: ConductorData | None = None
     agents: dict[str, AgentData] = Field(default_factory=dict)
 
     @classmethod
-    def from_directory(cls, directory: str | Path, *, load: bool = True) -> RCESession:
-        """Discover (and optionally load) all .rce. files in directory.
+    def from_directory(
+        cls, directory: str | Path, *, load: bool = True, run: str | None = None
+    ) -> RCESession:
+        """Discover (and optionally load) the .rce. files of one run in directory.
 
         Parameters
         ----------
@@ -124,33 +143,48 @@ class RCESession(BaseModel):
         load:
             If True (default), load all files that have a loader.
             Pass False to populate only available paths without reading data.
+        run:
+            Start timestamp (``YYYYmmddHHMMSS``) of the run to read. Default: the
+            latest run; a warning names the others if there are several.
+
+        Raises
+        ------
+        NotADirectoryError
+            If ``directory`` does not exist or is not a directory.
+        ValueError
+            If ``run`` is given and the directory has no files of that run.
         """
         directory = Path(directory)
         if not directory.is_dir():
             raise NotADirectoryError(directory)
 
-        session = cls(path=directory)
-        session._discover()
+        files = _scan(directory)
+        runs = sorted({name.run for _, name in files})
+        if run is None:
+            run = runs[-1] if runs else None
+            if len(runs) > 1:
+                log.warning(
+                    "%s holds %d runs %s; reading the latest, %s (pass run= to "
+                    "choose another)",
+                    directory,
+                    len(runs),
+                    runs,
+                    run,
+                )
+        elif run not in runs:
+            raise ValueError(f"no run {run!r} in {directory}; runs found: {runs}")
+
+        session = cls(path=directory, run=run, runs=runs)
+        session._discover([(p, n) for p, n in files if n.run == run])
         if load:
             session._load_all()
         return session
 
-    def _discover(self) -> None:
-        for filepath in sorted(self.path.iterdir()):
-            if not filepath.is_file():
-                continue
-
-            m = _FILE_RE.match(filepath.name)
-            if m is None:
-                continue
-
-            suffix = m.group("rest")
-            if suffix not in _SLOTS:
-                continue
-
-            spec = _SLOTS[suffix]
-            component = m.group("component")
-            timestamp = m.group("timestamp")
+    def _discover(self, files: list[tuple[Path, naming.RceFileName]]) -> None:
+        for filepath, name in files:
+            spec = _SLOTS[name.filetype]
+            component = name.component
+            timestamp = name.timestamp
 
             if spec.component_type == "conductor":
                 if self.conductor is None:

@@ -82,6 +82,34 @@ jobs:
       - name: Run agent API tests
         run: uv run pytest tests/tests/test_unit/test_agent_api.py -v
 
+  # The release's hashed agent requirements, compiled and installed as the deploy
+  # does, and checked for aarch64 wheels: a dependency the Pis cannot install fails
+  # the PR instead of the release.
+  agent-requirements:
+    name: Agent requirements
+    runs-on: ubuntu-26.04
+    if: "!startsWith(github.event.head_commit.message, 'bump:')"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.11"
+
+      - name: Build
+        run: uv build --wheel
+
+      - name: Pin the agent dependencies with hashes
+        run: .github/scripts/agent-requirements.sh compile dist/*.whl release-assets
+
+      - name: Install them as the deploy does
+        run: .github/scripts/agent-requirements.sh smoke dist/*.whl release-assets/*-requirements-*.txt
+
+      - name: Check every pinned dependency has a wheel for the Pis
+        run: .github/scripts/agent-requirements.sh aarch64 release-assets/*-requirements-*.txt
+
   # test-rpi (self-hosted aarch64 RPi runner) is DISABLED — no self-hosted runner
   # is provisioned, so this job hangs/fails on every PR. Backlog: re-enable when
   # RPi CI hardware is added.
@@ -107,7 +135,7 @@ jobs:
   ci:
     name: CI
     runs-on: ubuntu-26.04
-    needs: [lint, test, test-agent-api]
+    needs: [lint, test, test-agent-api, agent-requirements]
     if: always()
     steps:
       - name: Check required jobs
@@ -120,5 +148,8 @@ jobs:
           fi
           if [[ "${{ needs.test-agent-api.result }}" != "success" && "${{ needs.test-agent-api.result }}" != "skipped" ]]; then
             echo "test-agent-api failed" && exit 1
+          fi
+          if [[ "${{ needs.agent-requirements.result }}" != "success" && "${{ needs.agent-requirements.result }}" != "skipped" ]]; then
+            echo "agent-requirements failed" && exit 1
           fi
           echo "All required checks passed."

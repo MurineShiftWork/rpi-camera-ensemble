@@ -26,6 +26,8 @@
 !deploy/**/*.ini
 !deploy/**/*.cfg
 !deploy/**/*.j2
+# release files the playbook downloads on the control machine
+deploy/.rce-cache/
 
 # Allow examples directory
 !examples/

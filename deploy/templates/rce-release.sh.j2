@@ -1,0 +1,85 @@
+#!/bin/sh
+# rpi-camera-ensemble releases installed on this Pi (rendered by the deploy playbook).
+#   rce-release list           the installed releases, newest use first; * is active
+#   rce-release use VERSION    point the agent at VERSION and restart it (no network)
+# use loads the agent config with VERSION first and refuses to switch when that fails.
+# The config is the one the deploy rendered for VERSION (kept in its release dir), or
+# the current one for a release installed without it.
+# The next playbook run installs the inventory's rce_version again; pin the rollback
+# there as well.
+set -eu
+
+RELEASES="{{ remote_package_dir }}/releases"
+LINK="{{ app_venv }}"
+SERVICE="{{ service_name }}"
+APP_USER="{{ app_user }}"
+CONFIG="/home/{{ app_user }}/.rce/rce-agent.yaml"
+STATUS_URL="http://127.0.0.1:{{ agent_api_port }}/api/v1/agent/acquisition/status"
+
+active() {
+    basename "$(dirname "$(readlink -f "$LINK")")"
+}
+
+installed() {
+    [ -f "$RELEASES/$1/venv/.rce-installed" ]
+}
+
+recording() {
+    python3 - "$STATUS_URL" <<'PY'
+import json, sys, urllib.request
+try:
+    with urllib.request.urlopen(sys.argv[1], timeout=5) as r:
+        sys.exit(0 if json.load(r).get("running") else 1)
+except Exception:
+    sys.exit(1)
+PY
+}
+
+# Load a config with a release's own Python, as the agent user: the same models
+# the agent of that release validates it with at start.
+loads_config() {
+    runuser -u "$APP_USER" -- "$RELEASES/$1/venv/bin/python" -c '
+import sys
+from rpi_camera_ensemble.config.agent import AgentConfig
+AgentConfig.from_yaml(sys.argv[1])
+' "$2"
+}
+
+case "${1:-list}" in
+    list)
+        current=$(active)
+        for release in $(ls -1t "$RELEASES"); do
+            installed "$release" || continue
+            if [ "$release" = "$current" ]; then echo "* $release"; else echo "  $release"; fi
+        done
+        ;;
+    use)
+        release="${2:?usage: rce-release use VERSION}"
+        if ! installed "$release"; then
+            echo "rpi-camera-ensemble $release is not installed here; rce-release list" >&2
+            exit 1
+        fi
+        config="$RELEASES/$release/rce-agent.yaml"
+        [ -f "$config" ] || config="$CONFIG"
+        if ! loads_config "$release" "$config"; then
+            echo "rpi-camera-ensemble $release cannot load $config; not switching" >&2
+            exit 1
+        fi
+        if recording; then
+            echo "the agent reports a running acquisition; stop it first" >&2
+            exit 1
+        fi
+        if [ "$config" != "$CONFIG" ]; then
+            install -m 0644 -o "$APP_USER" -g "$APP_USER" "$config" "$CONFIG"
+        fi
+        ln -sfn "$RELEASES/$release/venv" "$LINK.new"
+        mv -T "$LINK.new" "$LINK"
+        touch "$RELEASES/$release"
+        systemctl restart "$SERVICE"
+        echo "rce-agent now runs rpi-camera-ensemble $release"
+        ;;
+    *)
+        echo "usage: rce-release list | rce-release use VERSION" >&2
+        exit 2
+        ;;
+esac

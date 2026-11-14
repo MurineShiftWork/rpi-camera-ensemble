@@ -1,3 +1,15 @@
+# rpi-camera-ensemble release to install, e.g. "0.10.0". Pin it per rig in the
+# inventory ([rpis:vars] rce_version=0.10.0, or per host), so a rig keeps its version
+# until its inventory changes.
+rce_version: ""
+# Where the wheel comes from: github (the release assets, downloaded on the control
+# machine and copied to the Pi) or pypi (the Pi downloads it). Either way pip checks it
+# and every dependency against the release's hashed requirements file.
+rce_source: github
+rce_release_url: https://github.com/MurineShiftWork/rpi-camera-ensemble/releases/download
+# Releases kept installed on each Pi for an offline rollback, the active one included.
+rce_keep_releases: 3
+
 # TTL library to install on each Pi.
 # lgpio: default, works on RPi 4 + RPi 5, pip-installable, no daemon (recommended)
 # pigpio: legacy, RPi 4 only, requires build from source and pigpiod daemon

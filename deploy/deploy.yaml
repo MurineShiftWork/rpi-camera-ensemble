@@ -5,20 +5,23 @@
   vars:
     required_python_version: "3.11"
 
-    # rpi-camera-ensemble checkout the wheel is built from (relative to this playbook);
-    # it must be a git checkout at a release tag so the wheel carries the release version.
-    local_package_dir: ".."
-    # Or a release wheel to install as is (e.g. from the GitHub release assets).
+    # The release to install is rce_version (group_vars, pinned per rig in the
+    # inventory). package_wheel deploys a local wheel instead (e.g. a dev build from
+    # `uv build`), with the dependencies of package_requirements (a release's hashed
+    # requirements file) or, without one, resolved by pip as the wheel asks.
     package_wheel: ""
+    package_requirements: ""
     # Allow a wheel with a dev version (untagged or modified checkout).
     allow_dev_build: false
-    # Wheel build command up to its output-dir flag, e.g. "/opt/uv/uv build --wheel
-    # --out-dir"; empty finds uv, python3 -m build or pip.
-    wheel_builder_cmd: ""
     # hatch-vcs fallback in pyproject.toml: a wheel with it was built without git metadata.
     fallback_version: "0.4.1"
+    # Release files downloaded on the control machine, kept for offline re-runs.
+    rce_cache_dir: "{{ playbook_dir }}/.rce-cache"
+    # Install the release again even when the Pi has it.
+    rce_reinstall: false
 
     remote_package_dir: "/opt/rce"
+    # A link to the venv of the active release, /opt/rce/releases/<version>/venv.
     app_venv: "/opt/rce/venv"
     service_name: "rce-agent"
     agent_api_port: 8876
@@ -65,39 +68,112 @@
 
   tasks:
 
-    # Before touching any Pi: when no wheel is given, the control machine must be able to
-    # build one. Debian/Ubuntu ship python3 without pip, so try uv, then python3 -m build,
-    # then pip.
-    - name: Find a wheel builder on the control machine
-      # uv's installer puts it in ~/.local/bin, which non-login shells (ssh "cmd", cron)
-      # do not have on PATH, so look there too. -e wheel_builder_cmd=... overrides.
-      shell: |
-        if [ -n "{{ wheel_builder_cmd }}" ]; then echo "{{ wheel_builder_cmd }}"; exit 0; fi
-        for uv in "$(command -v uv)" "$HOME/.local/bin/uv" "$HOME/.cargo/bin/uv"; do
-          if [ -n "$uv" ] && [ -x "$uv" ]; then echo "$uv build --wheel --out-dir"; exit 0; fi
-        done
-        if python3 -c "import build" >/dev/null 2>&1; then echo "python3 -m build --wheel --outdir"
-        elif python3 -m pip --version >/dev/null 2>&1; then echo "python3 -m pip wheel --no-deps --wheel-dir"
-        fi
-      args:
-        executable: /bin/bash
-      register: wheel_builder
+    # The release requirements pin aarch64 wheels; a 32-bit (armhf) userland cannot
+    # install them.
+    - name: Read the Debian architecture
+      command: dpkg --print-architecture
+      register: rce_dpkg_arch
       changed_when: false
+
+    - name: Require a 64-bit Raspberry Pi OS
+      assert:
+        that: rce_dpkg_arch.stdout == 'arm64'
+        fail_msg: >-
+          {{ inventory_hostname }} runs a {{ rce_dpkg_arch.stdout }} userland; the
+          release requirements are pinned to arm64 wheels. Install the 64-bit
+          Raspberry Pi OS.
+
+    # Before touching any Pi: each host's release is known and its files are on the
+    # control machine.
+    - name: Choose the release for each host
+      set_fact:
+        rce_release: >-
+          {{ (package_wheel | basename).split('-')[1] if package_wheel | length > 0
+             else rce_version | default('') | string | regex_replace('^v', '') }}
+
+    - name: Require a release version
+      assert:
+        that: rce_release is match('[0-9]+[.][0-9]+')
+        fail_msg: >-
+          No rpi-camera-ensemble release for {{ inventory_hostname }}: set rce_version
+          in the inventory (e.g. rce_version=0.10.0) or pass -e package_wheel=<wheel>.
+
+    - name: Refuse a wheel without a release version
+      assert:
+        that:
+          - rce_release != fallback_version
+          - allow_dev_build | bool or ('dev' not in rce_release and '+' not in rce_release)
+        fail_msg: >-
+          {{ package_wheel | basename }} has version {{ rce_release }}: build it from a
+          tagged release checkout with .git, or set rce_version;
+          -e allow_dev_build=true deploys a dev build
+      when: package_wheel | length > 0
+
+    - name: Download the release files on the control machine
+      when: package_wheel | length == 0
       delegate_to: localhost
       become: false
       run_once: true
-      when: package_wheel | length == 0
+      vars:
+        rce_releases: "{{ ansible_play_hosts | map('extract', hostvars, 'rce_release') | unique }}"
+        rce_ttl_libraries: "{{ ansible_play_hosts | map('extract', hostvars, 'ttl_library') | unique }}"
+      block:
+        - name: Make a cache dir per release
+          file:
+            path: "{{ rce_cache_dir }}/{{ item }}"
+            state: directory
+            mode: "0755"
+          loop: "{{ rce_releases }}"
 
-    - name: Fail early without a wheel builder
-      fail:
-        msg: >-
-          No wheel builder on the control machine (uv on PATH or in ~/.local/bin or
-          ~/.cargo/bin, python3 -m build, or pip; PATH was {{ lookup('env', 'PATH') }}).
-          Install uv, pass -e wheel_builder_cmd='<builder> <out-dir flag>', or pass a release
-          wheel: gh release download vX.Y.Z -R MurineShiftWork/rpi-camera-ensemble -p
-          '*.whl', then -e package_wheel=<file>.
-      run_once: true
-      when: package_wheel | length == 0 and wheel_builder.stdout | length == 0
+        - name: Download the hashed requirements of each release
+          get_url:
+            url: "{{ rce_release_url }}/v{{ item.0 }}/rpi_camera_ensemble-{{ item.0 }}-requirements-{{ item.1 }}.txt"
+            dest: "{{ rce_cache_dir }}/{{ item.0 }}/rpi_camera_ensemble-{{ item.0 }}-requirements-{{ item.1 }}.txt"
+            mode: "0644"
+          loop: "{{ rce_releases | product(rce_ttl_libraries) | list }}"
+
+        - name: Download the wheel of each release (rce_source=github)
+          get_url:
+            url: "{{ rce_release_url }}/v{{ item }}/rpi_camera_ensemble-{{ item }}-py3-none-any.whl"
+            dest: "{{ rce_cache_dir }}/{{ item }}/rpi_camera_ensemble-{{ item }}-py3-none-any.whl"
+            mode: "0644"
+          loop: >-
+            {{ ansible_play_hosts | map('extract', hostvars)
+               | selectattr('rce_source', 'equalto', 'github')
+               | map(attribute='rce_release') | unique }}
+
+    - name: Set the release files of each host
+      vars:
+        cached: "{{ rce_cache_dir }}/{{ rce_release }}/rpi_camera_ensemble-{{ rce_release }}"
+      set_fact:
+        rce_release_dir: "{{ remote_package_dir }}/releases/{{ rce_release }}"
+        rce_local_requirements: >-
+          {{ package_requirements if package_wheel | length > 0
+             else cached ~ '-requirements-' ~ ttl_library ~ '.txt' }}
+        rce_local_wheel: >-
+          {{ package_wheel if package_wheel | length > 0
+             else cached ~ '-py3-none-any.whl' if rce_source == 'github' else '' }}
+
+    # The last line of a release's requirements file pins the wheel by version and hash.
+    - name: Read the wheel pin from the requirements file
+      vars:
+        pin: >-
+          {{ lookup('file', rce_local_requirements)
+             | regex_findall('(?m)^rpi-camera-ensemble==([^ ]+) --hash=sha256:([0-9a-f]{64})') }}
+      set_fact:
+        rce_pinned_version: "{{ pin[0][0] if pin else '' }}"
+        rce_pinned_sha256: "{{ pin[0][1] if pin else '' }}"
+      when: rce_local_requirements | length > 0
+
+    - name: Check the requirements file belongs to the release
+      assert:
+        that: rce_pinned_version == rce_release
+        fail_msg: >-
+          {{ rce_local_requirements }} pins rpi-camera-ensemble
+          {{ rce_pinned_version or 'nothing' }}, not {{ rce_release }}
+      when:
+        - rce_local_requirements | length > 0
+        - package_wheel | length == 0
 
     - name: Get installed Python version
       command: python3 -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
@@ -151,6 +227,7 @@
           - rpicam-apps
           - gpiod
           - python3-picamera2
+          - python3-numpy
           # setfacl: tasks that become an app_user other than the login user hand it
           # their temporary files through an ACL.
           - acl
@@ -162,6 +239,14 @@
         groups: [video, gpio]
         append: true
       notify: Restart rce-agent
+
+    # The venv uses the system site packages: numpy and picamera2 come from apt, and so
+    # does lgpio, which has no PyPI wheel for every Python the Pis run.
+    - name: Install the lgpio Python module
+      apt:
+        name: python3-lgpio
+        state: present
+      when: ttl_library == 'lgpio'
 
     - name: Install pigpio build dependencies
       apt:
@@ -262,105 +347,149 @@
         daemon_reload: yes
       when: ttl_library == 'pigpio'
 
-    # The package is installed from a wheel, so the installed version is the release
-    # version. (Syncing the source tree without .git made hatch-vcs fall back to its
-    # fixed fallback version on every Pi.) The wheel is either given (package_wheel, e.g.
-    # downloaded from the GitHub release) or built here from a tagged checkout.
-    - name: Make a wheel build dir on the control machine
-      tempfile:
-        state: directory
-        suffix: rce-wheel
-      register: wheel_build_dir
-      delegate_to: localhost
-      become: false
-      run_once: true
-      when: package_wheel | length == 0
+    # Each release gets its own venv in /opt/rce/releases/<version>, and app_venv links
+    # to the active one, so switching back to a release still on the Pi needs no
+    # network. Dependencies come from the release's hashed requirements file
+    # (pip --require-hashes); numpy, lgpio and picamera2 from apt via the system site
+    # packages.
+    - name: Look for the release on the Pi
+      stat:
+        path: "{{ rce_release_dir }}/venv/.rce-installed"
+      register: rce_release_marker
 
-    - name: Build the rpi-camera-ensemble wheel from the checkout
-      command: >-
-        {{ wheel_builder.stdout }} {{ wheel_build_dir.path }} {{ local_package_dir }}
-      delegate_to: localhost
-      become: false
-      run_once: true
-      changed_when: false
-      when: package_wheel | length == 0
-
-    - name: Find the built wheel
-      find:
-        paths: "{{ wheel_build_dir.path }}"
-        patterns: "rpi_camera_ensemble-*.whl"
-      register: built_wheel
-      delegate_to: localhost
-      become: false
-      run_once: true
-      when: package_wheel | length == 0
-
-    - name: Select the wheel to install
-      set_fact:
-        rce_wheel: >-
-          {{ package_wheel if package_wheel | length > 0
-             else built_wheel.files[0].path }}
-      run_once: true
-
-    - name: Refuse a wheel without a release version
+    - name: Install the release into its own venv
+      when: not rce_release_marker.stat.exists or rce_reinstall | bool
+      become_user: "{{ app_user }}"
       vars:
-        rce_wheel_version: "{{ (rce_wheel | basename).split('-')[1] }}"
-      assert:
-        that:
-          - rce_wheel_version != fallback_version
-          - allow_dev_build | bool or ('dev' not in rce_wheel_version
-            and '+' not in rce_wheel_version)
-        fail_msg: >-
-          {{ rce_wheel | basename }} has version {{ rce_wheel_version }}: build from a
-          tagged release checkout with .git (git checkout vX.Y.Z), or pass
-          -e package_wheel=<release wheel>; -e allow_dev_build=true deploys a dev build
-      run_once: true
+        # A reinstall replaces what is already in the venv (e.g. a damaged package).
+        rce_pip_install: >-
+          {{ rce_release_dir }}/venv/bin/pip install --disable-pip-version-check
+          {{ '--force-reinstall' if rce_reinstall | bool else '' }}
+      block:
+        # A reinstall that fails leaves the release without its marker, so the next
+        # run installs it again.
+        - name: Clear the installed marker before a reinstall
+          file:
+            path: "{{ rce_release_dir }}/venv/.rce-installed"
+            state: absent
 
-    - name: Create remote package dir
-      file:
-        path: "{{ remote_package_dir }}/dist"
-        state: directory
-        owner: "{{ app_user }}"
-        group: "{{ app_user }}"
+        - name: Create the release dir
+          file:
+            path: "{{ rce_release_dir }}"
+            state: directory
+            owner: "{{ app_user }}"
+            group: "{{ app_user }}"
+            mode: "0755"
+          become_user: root
 
-    - name: Copy the wheel to the Pi
-      copy:
-        src: "{{ rce_wheel }}"
-        dest: "{{ remote_package_dir }}/dist/{{ rce_wheel | basename }}"
-        owner: "{{ app_user }}"
-        group: "{{ app_user }}"
-        mode: "0644"
+        - name: Copy the requirements file to the Pi
+          copy:
+            src: "{{ rce_local_requirements }}"
+            dest: "{{ rce_release_dir }}/requirements.txt"
+            mode: "0644"
+          when: rce_local_requirements | length > 0
 
-    - name: Remove other wheels from the Pi (keep the installed one)
-      shell: >-
-        find {{ remote_package_dir }}/dist -name 'rpi_camera_ensemble-*.whl'
-        ! -name '{{ rce_wheel | basename }}' -print -delete
-      register: pruned_wheels
-      changed_when: pruned_wheels.stdout | length > 0
+        - name: Split the requirements into dependencies and the wheel pin
+          shell: |
+            grep -v '^rpi-camera-ensemble==' requirements.txt > deps.txt
+            grep '^rpi-camera-ensemble==' requirements.txt > rce-pin.txt || true
+          args:
+            chdir: "{{ rce_release_dir }}"
+          changed_when: false
+          when: rce_local_requirements | length > 0
 
-    - name: Create virtualenv with system-site-packages
-      command: python3 -m venv --system-site-packages {{ app_venv }}
-      args:
-        creates: "{{ app_venv }}/bin/activate"
-      become_user: "{{ app_user }}"
+        - name: Copy the wheel to the Pi
+          copy:
+            src: "{{ rce_local_wheel }}"
+            dest: "{{ rce_release_dir }}/{{ rce_local_wheel | basename }}"
+            mode: "0644"
+          when: rce_local_wheel | length > 0
 
-    - name: Install rpi-camera-ensemble from the wheel
-      pip:
-        name: "{{ remote_package_dir }}/dist/{{ rce_wheel | basename }}[agent,{{ ttl_library }}]"
-        virtualenv: "{{ app_venv }}"
-        state: present
-      become_user: "{{ app_user }}"
-      register: rce_install
-      notify: Restart rce-agent
+        - name: Hash the wheel
+          stat:
+            path: "{{ rce_release_dir }}/{{ rce_local_wheel | basename }}"
+            checksum_algorithm: sha256
+          register: rce_wheel_stat
+          when: rce_local_wheel | length > 0
 
-    - name: Report the installed version
-      command: "{{ app_venv }}/bin/python -c \"import importlib.metadata as m; print(m.version('rpi-camera-ensemble'))\""
-      register: rce_installed_version
-      changed_when: false
+        - name: Check the wheel against the pinned hash
+          assert:
+            that: rce_wheel_stat.stat.checksum == rce_pinned_sha256
+            fail_msg: >-
+              {{ rce_local_wheel | basename }} has sha256 {{ rce_wheel_stat.stat.checksum }},
+              the requirements file pins {{ rce_pinned_sha256 }}
+          when:
+            - rce_local_wheel | length > 0
+            - package_wheel | length == 0
 
-    - name: Show the installed version
-      debug:
-        msg: "rpi-camera-ensemble {{ rce_installed_version.stdout }} installed"
+        - name: Create the venv with system site packages
+          command: python3 -m venv --system-site-packages {{ rce_release_dir }}/venv
+          args:
+            creates: "{{ rce_release_dir }}/venv/bin/python"
+
+        - name: Install the pinned dependencies
+          command: >-
+            {{ rce_pip_install }}
+            --require-hashes --no-deps -r {{ rce_release_dir }}/deps.txt
+          when: rce_local_requirements | length > 0
+          changed_when: true
+
+        - name: Install the wheel
+          command: >-
+            {{ rce_pip_install }}
+            --no-deps {{ rce_release_dir }}/{{ rce_local_wheel | basename }}
+          when:
+            - rce_local_wheel | length > 0
+            - rce_local_requirements | length > 0
+          changed_when: true
+
+        - name: Install the pinned wheel from PyPI (rce_source=pypi)
+          command: >-
+            {{ rce_pip_install }}
+            --require-hashes --no-deps -r {{ rce_release_dir }}/rce-pin.txt
+          when: rce_local_wheel | length == 0
+          changed_when: true
+
+        # A dev wheel without a requirements file: pip resolves the dependencies.
+        - name: Install the wheel with unpinned dependencies
+          command: >-
+            {{ rce_pip_install }}
+            {{ rce_release_dir }}/{{ rce_local_wheel | basename }}[agent,{{ ttl_library }}]
+          when:
+            - rce_local_wheel | length > 0
+            - rce_local_requirements | length == 0
+          changed_when: true
+
+        # picamera2 comes from apt through the system site packages; a Pi without it
+        # skips that import.
+        - name: Import the agent from the new venv
+          command: >-
+            {{ rce_release_dir }}/venv/bin/python -c "import importlib.util;
+            import rpi_camera_ensemble.agent.agent, fastapi, uvicorn, numpy, {{ ttl_library }};
+            importlib.util.find_spec('picamera2') is None or __import__('picamera2')"
+          changed_when: false
+
+        - name: Mark the release as installed
+          copy:
+            content: "{{ rce_release }}\n"
+            dest: "{{ rce_release_dir }}/venv/.rce-installed"
+            mode: "0644"
+      rescue:
+        # Only a release that was not there before; a reinstall may be the active one.
+        - name: Remove the incomplete release
+          file:
+            path: "{{ rce_release_dir }}"
+            state: absent
+          become_user: root
+          when: not rce_release_marker.stat.exists
+
+        - name: Fail the host
+          fail:
+            msg: >-
+              Installing rpi-camera-ensemble {{ rce_release }} on {{ inventory_hostname }}
+              failed at "{{ ansible_failed_task.name }}":
+              {{ ansible_failed_result.msg | default('') }}
+              {{ ansible_failed_result.stderr | default('') }}
 
     - name: Check whether the OS asks for a reboot
       stat:
@@ -479,9 +608,79 @@
         group: "{{ app_user }}"
         mode: "0755"
 
-    - name: Deploy agent config
+    # The agent config is rendered into the release dir and loaded with that release
+    # before the agent is switched to it, so a release that cannot read it is never
+    # started. rce-release use installs the copy kept with a release again.
+    - name: Render the agent config for the release
       template:
         src: templates/agent-config.j2
+        dest: "{{ rce_release_dir }}/rce-agent.yaml"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0644"
+
+    - name: Load the agent config with the release
+      command: >-
+        {{ rce_release_dir }}/venv/bin/python -c "import sys;
+        from rpi_camera_ensemble.config.agent import AgentConfig;
+        AgentConfig.from_yaml(sys.argv[1])" {{ rce_release_dir }}/rce-agent.yaml
+      become_user: "{{ app_user }}"
+      changed_when: false
+
+    - name: Report the installed version
+      command: "{{ rce_release_dir }}/venv/bin/python -c \"import importlib.metadata as m; print(m.version('rpi-camera-ensemble'))\""
+      register: rce_installed_version
+      changed_when: false
+
+    - name: Show the installed version
+      debug:
+        msg: "rpi-camera-ensemble {{ rce_installed_version.stdout }} installed"
+
+    - name: Check the release venv runs the release
+      assert:
+        that: rce_installed_version.stdout == rce_release
+        fail_msg: >-
+          {{ rce_release_dir }}/venv has rpi-camera-ensemble {{ rce_installed_version.stdout }},
+          expected {{ rce_release }}
+
+    # The switch to the release, then the config and the unit, with nothing in
+    # between that can fail and leave the agent on a release with an old config.
+    - name: Check the venv path
+      stat:
+        path: "{{ app_venv }}"
+        follow: false
+      register: rce_venv_path
+
+    # The venv of the layout before per-release venvs becomes the release "legacy",
+    # with the agent config it ran with, so rce-release use legacy switches back to
+    # it. Its scripts name the app_venv python, which the link then resolves.
+    - name: Keep the venv of the layout before per-release venvs as release legacy
+      shell: |
+        set -e
+        legacy={{ remote_package_dir }}/releases/legacy
+        rm -rf "$legacy"
+        mkdir -p "$legacy"
+        mv -T {{ app_venv }} "$legacy/venv"
+        echo legacy > "$legacy/venv/.rce-installed"
+        config=/home/{{ app_user }}/.rce/rce-agent.yaml
+        if [ -f "$config" ]; then cp -p "$config" "$legacy/rce-agent.yaml"; fi
+        chown {{ app_user }}:{{ app_user }} "$legacy"
+        rm -rf {{ remote_package_dir }}/dist
+      when: rce_venv_path.stat.isdir | default(false) and not rce_venv_path.stat.islnk
+
+    - name: Point the agent at the release
+      file:
+        src: "{{ rce_release_dir }}/venv"
+        dest: "{{ app_venv }}"
+        state: link
+        force: true
+      register: rce_venv_link
+      notify: Restart rce-agent
+
+    - name: Deploy agent config
+      copy:
+        src: "{{ rce_release_dir }}/rce-agent.yaml"
+        remote_src: true
         dest: "/home/{{ app_user }}/.rce/rce-agent.yaml"
         owner: "{{ app_user }}"
         group: "{{ app_user }}"
@@ -522,6 +721,31 @@
         name: "{{ service_name }}"
         enabled: yes
         state: started
+
+    # Pruning keeps the most recently used releases.
+    - name: Mark the release as used
+      command: touch {{ rce_release_dir }}
+      changed_when: false
+
+    - name: Remove old releases (keep rce_keep_releases, the active one included)
+      shell: |
+        set -o pipefail
+        cd {{ remote_package_dir }}/releases || exit 0
+        current=$(basename "$(dirname "$(readlink -f {{ app_venv }})")")
+        ls -1t | { grep -vxF "$current" || true; } | tail -n +{{ rce_keep_releases | int }} |
+        while read -r release; do rm -rf -- "./$release" && echo "$release"; done
+      args:
+        executable: /bin/bash
+      register: rce_pruned
+      changed_when: rce_pruned.stdout | length > 0
+
+    - name: Install the release switch command
+      template:
+        src: templates/rce-release.sh.j2
+        dest: /usr/local/sbin/rce-release
+        owner: root
+        group: root
+        mode: "0755"
 
     # Verify the agent the play just deployed. The pending restart runs first, then the
     # host fails when the API does not come up, the agent runs another version than the

@@ -24,12 +24,17 @@ from rpi_camera_ensemble.utils.ttl.receiver import TTLReceiver, TTLReceiverBase
 FRAME_STALL_S = 2.0
 
 
+class UUIDMismatchError(ValueError):
+    """A stop named a different (or malformed) acquisition UUID; nothing was stopped."""
+
+
 class Acquisition:
     """Acquisition manages Camera & TTL objects"""
 
     ttl_emitter: TTLEmitter | TTLEmitterBase | None = None
     ttl_receiver: TTLReceiver | TTLReceiverBase | None = None
     _recording_started_ns: int | None = None
+    _ttl_saved: bool = False
 
     def __init__(
         self,
@@ -118,22 +123,39 @@ class Acquisition:
         return self.session.acquisition_uuid
 
     def stop(self, acquisition_uuid: UUID | str) -> bool:
-        """Stop recording and save data."""
-        if isinstance(acquisition_uuid, str):
-            acquisition_uuid = UUID(acquisition_uuid)
+        """Stop recording and save data.
+
+        Returns:
+            True when the camera stopped cleanly; False when it was not previewing or
+            recording (e.g. ERROR or INITIALIZED) or its stop failed. The TTL files
+            are saved in every case.
+
+        Raises:
+            UUIDMismatchError: `acquisition_uuid` is not this session's; nothing is
+                stopped or saved, so a stale or mistaken stop cannot end a recording.
+        """
+        try:
+            if isinstance(acquisition_uuid, str):
+                acquisition_uuid = UUID(acquisition_uuid)
+        except ValueError as e:
+            raise UUIDMismatchError(
+                f"invalid acquisition uuid '{acquisition_uuid}'"
+            ) from e
 
         # Validate session ID to protect acquisition
-        if acquisition_uuid and acquisition_uuid != self.session.acquisition_uuid:
-            self.logger.error(
-                f"Acquisition uuid mismtach "
+        if acquisition_uuid != self.session.acquisition_uuid:
+            msg = (
+                "acquisition uuid mismatch "
                 f"[{acquisition_uuid} != {self.session.acquisition_uuid}]"
             )
-            return False
+            self.logger.error(msg)
+            raise UUIDMismatchError(msg)
 
         if not self.camera.is_previewing and not self.camera.is_recording:
             self.logger.warning(
                 f"Acquisition stop called but status '{self.camera.status.value}'"
             )
+            self._save_ttl_events()
             return False
 
         # Stop camera; the TTL files are saved whatever the camera stop does
@@ -157,10 +179,20 @@ class Acquisition:
         return True
 
     def _save_ttl_events(self) -> None:
-        """Save TTL-in edges and the emitter log; each independently, never raising."""
+        """Save TTL-in edges and the emitter log once, each independently; never raises.
+
+        Note:
+            Called from `stop` and again from `cleanup`, so every way out of the
+            acquisition process saves them; `_ttl_saved` makes the second call a no-op
+            instead of a FileExistsError.
+        """
+        if self._ttl_saved:
+            return
+        self._ttl_saved = True
         if self.ttl_receiver is not None:
             try:
-                self.ttl_receiver.stop_recording()
+                if self.ttl_receiver.is_recording():
+                    self.ttl_receiver.stop_recording()
                 self.ttl_receiver.save_events(filepath=self.paths.ttl_in)
             except Exception:  # noqa: BLE001
                 self.logger.exception("TTL-in events not saved")
@@ -266,13 +298,18 @@ class Acquisition:
                 print(e)
 
     def cleanup(self):
-        """Cleanup acquisition resources."""
-        if self.camera:
-            # stop TTL listening + stop recording if active
-            if self.ttl_receiver is not None and self.ttl_receiver.is_recording():
-                self.ttl_receiver.stop_recording()
+        """Release the camera and save whatever the stop path has not saved yet.
 
-            self.write_metadata()
-            self.camera.cleanup()
+        Runs on every exit of the acquisition process (stop, destroy, init failure
+        after the camera opened), so the TTL-in edges and emitter log are saved here
+        too; the camera's own cleanup saves the frame timestamps.
+        """
+        try:
+            if self.camera:
+                self.write_metadata()
+                self.camera.cleanup()
+        finally:
+            # After the camera stopped, so the emitter log has the last frame pulse
+            self._save_ttl_events()
 
         self.logger.info("Acquisition cleanup complete")

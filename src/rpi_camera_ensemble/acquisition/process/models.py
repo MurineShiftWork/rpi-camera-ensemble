@@ -19,3 +19,8 @@ class AcquisitionCommand(BaseModel):
     command: str
     params: dict[str, Any] = Field(default_factory=dict)
     timestamp: datetime = Field(default_factory=datetime.now)
+
+
+# `error_code` values in the acquisition process's command replies, for callers that
+# must tell one failure from another (e.g. to choose an HTTP status).
+UUID_MISMATCH = "uuid_mismatch"

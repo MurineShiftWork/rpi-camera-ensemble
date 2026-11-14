@@ -7,8 +7,11 @@ from collections.abc import Callable
 from logging.handlers import QueueHandler
 from uuid import UUID
 
-from rpi_camera_ensemble.acquisition.acquisition import Acquisition
-from rpi_camera_ensemble.acquisition.process.models import AcquisitionCommand
+from rpi_camera_ensemble.acquisition.acquisition import Acquisition, UUIDMismatchError
+from rpi_camera_ensemble.acquisition.process.models import (
+    UUID_MISMATCH,
+    AcquisitionCommand,
+)
 from rpi_camera_ensemble.config.acquisition import (
     AcquisitionPaths,
     AgentAcquisitionRequest,
@@ -144,9 +147,14 @@ class AcquisitionProcess(mp.Process):
         self.on_shutdown()
 
     # Command handlers
-    def _reply(self, success: bool, error: str | None = None) -> None:
+    def _reply(
+        self, success: bool, error: str | None = None, error_code: str | None = None
+    ) -> None:
         """Answer the manager's pending request (init or a command)."""
-        self.response_queue.put({"success": success, "error": error})
+        reply = {"success": success, "error": error}
+        if error_code is not None:
+            reply["error_code"] = error_code
+        self.response_queue.put(reply)
 
     def handle_start_preview(self, **params) -> None:
         """Handle start preview command."""
@@ -195,18 +203,28 @@ class AcquisitionProcess(mp.Process):
 
         try:
             success = self.acquisition.stop(acquisition_uuid=acquisition_uuid)
-            if success:
-                # Set stop event to exit process loop
-                self.stop_signal.set()
-                self.logger.info("Recording stopped")
-                self._reply(True)
-            else:
-                self.logger.error(f"Failed to stop recording: {acquisition_uuid}")
-                error = self.acquisition.camera.last_error or "camera stop failed"
-                self._reply(False, f"Failed to stop: {error}")
+        except UUIDMismatchError as e:
+            # Not this session's stop: keep running and recording
+            self.logger.error(f"Stop rejected: {e}")
+            self._reply(False, f"Stop rejected: {e}", error_code=UUID_MISMATCH)
+            return
         except Exception as e:
             self.logger.error(f"Recording stop error: {e}")
+            self.stop_signal.set()
             self._reply(False, f"Recording stop error: {e}")
+            return
+
+        # A stop with the right UUID ends the session whatever the camera did: the
+        # files are saved and the process exits, freeing the camera for the next init.
+        self.stop_signal.set()
+        if success:
+            self.logger.info("Recording stopped")
+            self._reply(True)
+        else:
+            camera = self.acquisition.camera
+            error = camera.last_error or f"camera was '{camera.status.value}'"
+            self.logger.error(f"Stop finished with an error: {error}")
+            self._reply(False, f"Failed to stop: {error}")
 
     def handle_get_status(self, **params) -> None:
         """Handle status request."""

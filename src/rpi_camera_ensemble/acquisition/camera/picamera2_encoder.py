@@ -15,6 +15,7 @@ except ImportError as _err:
     ) from _err
 
 from rpi_camera_ensemble.config.camera.picamera2_impl import Picamera2VideoEncoder
+from rpi_camera_ensemble.utils.atomic import atomic_savez
 
 # Rows per timestamp chunk: 30 min at 200 fps, 5.8 MB. Chunks are appended as frames
 # arrive, so there is no frame limit; growing one array instead would copy every row
@@ -133,18 +134,27 @@ class TimestampH264Encoder(H264Encoder):
         return np.concatenate(parts)
 
     def save_timestamps(self, path: str | None = None):
-        """Save timestamps to numpy file."""
+        """Save timestamps to an npz file, once.
+
+        Note:
+            The stop path and camera cleanup both call this; only the first call
+            writes, so a later call (possibly cut short by a kill) cannot replace a
+            complete file. The write is atomic (temporary file, fsync, rename).
+        """
+        if self._saved:
+            self.logger.debug("Frame timestamps already saved, skipping")
+            return
         save_path = path or self.timestamp_save_path
         if save_path:
             ts = self.get_timestamps()
-            np.savez(
+            written = atomic_savez(
                 save_path,
                 sensor_ts=ts[:, 0],
                 monotonic_ts=ts[:, 1],
             )
             self._saved = True
             self.logger.info(
-                f"Saved frame timestamps to '{str(save_path)}' [frames = {ts.shape[0]}]"
+                f"Saved frame timestamps to '{written}' [frames = {ts.shape[0]}]"
             )
 
     def __del__(self):

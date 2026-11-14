@@ -5,7 +5,10 @@ from queue import Empty
 from typing import Any
 from uuid import UUID
 
-from rpi_camera_ensemble.acquisition.process.models import AcquisitionCommand
+from rpi_camera_ensemble.acquisition.process.models import (
+    UUID_MISMATCH,
+    AcquisitionCommand,
+)
 from rpi_camera_ensemble.acquisition.process.process import AcquisitionProcess
 from rpi_camera_ensemble.config.acquisition import (
     AcquisitionConfigsResponse,
@@ -19,6 +22,11 @@ from rpi_camera_ensemble.config.acquisition import (
 INIT_TIMEOUT_S = 30.0
 COMMAND_TIMEOUT_S = 10.0
 STOP_TIMEOUT_S = 20.0
+# Seconds for the process to exit after its stop signal: cleanup releases the camera
+# and saves frame timestamps and TTL files, so a short join would kill it mid-save.
+# Then SIGTERM, then SIGKILL, each with KILL_JOIN_S to take effect.
+DESTROY_TIMEOUT_S = 15.0
+KILL_JOIN_S = 2.0
 
 
 class AcquisitionProcessManager:
@@ -155,18 +163,40 @@ class AcquisitionProcessManager:
             return False, reply.get("error") or "acquisition init failed"
         return True, None
 
-    def destroy_process(self, timeout: float = 2) -> bool:
+    def destroy_process(self, timeout: float = DESTROY_TIMEOUT_S) -> bool:
+        """Signal the process to stop, wait for it, and escalate to terminate and kill.
+
+        Returns:
+            True when the process is gone; False when there was none, or when it is
+            still alive after SIGKILL (e.g. stuck in the kernel on the camera). Such
+            a process is kept, with its pid, so status reports it and no second
+            process is started against a camera that is still held.
+        """
         with self._lock:
             if self._process is None:
                 return False
 
-            self._process.stop_signal.set()
-            self._process.join(timeout=timeout)
+            process = self._process
+            process.stop_signal.set()
+            process.join(timeout=timeout)
 
-            if self._process.is_alive():
-                self._logger.warning("Process did not exit gracefully, terminating")
-                self._process.terminate()
-                self._process.join(timeout=1)
+            if process.is_alive():
+                self._logger.warning(
+                    f"Process {process.pid} did not exit within {timeout} s, "
+                    "terminating"
+                )
+                process.terminate()
+                process.join(timeout=KILL_JOIN_S)
+            if process.is_alive():
+                self._logger.warning(f"Process {process.pid} ignored SIGTERM, killing")
+                process.kill()
+                process.join(timeout=KILL_JOIN_S)
+            if process.is_alive():
+                self._logger.error(
+                    f"Acquisition process {process.pid} still alive after SIGKILL; "
+                    "keeping it registered"
+                )
+                return False
 
             self._stop_log_thread.set()
             if self._log_thread:
@@ -178,7 +208,9 @@ class AcquisitionProcessManager:
             self._log_queue = None
             self._log_thread = None
 
-            self._logger.info("Acquisition process destroyed")
+            self._logger.info(
+                f"Acquisition process destroyed (exit code {process.exitcode})"
+            )
             return True
 
     # COMMANDS TO PROCESS
@@ -238,16 +270,62 @@ class AcquisitionProcessManager:
     def start_recording(self) -> tuple[bool, str | None]:
         return self._command("start_recording", COMMAND_TIMEOUT_S)
 
-    def stop_acquisition(self, acquisition_uuid: str | UUID) -> tuple[bool, str | None]:
-        """Stop and save; reports a process that had already died instead of success."""
+    def stop_acquisition_reply(self, acquisition_uuid: str | UUID) -> dict[str, Any]:
+        """Stop and save; the reply dict has `success`, `error` and maybe `error_code`.
+
+        A stop naming another session's UUID is rejected by the process with
+        `error_code` `UUID_MISMATCH` ("uuid_mismatch"); the process is left running
+        and recording. Any other outcome ends the process: after its reply (it saves
+        and exits by itself), or when it is dead or does not reply in time.
+        """
         if self._process is None:
-            return False, "no acquisition process"
+            return {"success": False, "error": "no acquisition process"}
         if self._exit_code() is not None:
             died = self._died_message()
             self.destroy_process()
-            return False, died
-        success, error = self._command(
-            "stop", STOP_TIMEOUT_S, acquisition_uuid=str(acquisition_uuid)
+            return {"success": False, "error": died}
+
+        reply = self._request(
+            AcquisitionCommand(
+                command="stop", params={"acquisition_uuid": str(acquisition_uuid)}
+            ),
+            STOP_TIMEOUT_S,
         )
-        self.destroy_process()
-        return success, error
+        if reply is not None and reply.get("error_code") == UUID_MISMATCH:
+            return {
+                "success": False,
+                "error": reply.get("error"),
+                "error_code": UUID_MISMATCH,
+            }
+
+        if reply is None:
+            result: dict[str, Any] = {
+                "success": False,
+                "error": f"no reply to 'stop' within {STOP_TIMEOUT_S} s",
+            }
+        else:
+            result = {
+                "success": bool(reply.get("success")),
+                "error": reply.get("error"),
+            }
+        process = self._process
+        if not self.destroy_process() and process is not None and process.is_alive():
+            result["success"] = False
+            result["error"] = "; ".join(
+                e
+                for e in (
+                    result["error"],
+                    f"acquisition process {process.pid} did not exit and is still "
+                    "alive",
+                )
+                if e
+            )
+        return result
+
+    def stop_acquisition(self, acquisition_uuid: str | UUID) -> tuple[bool, str | None]:
+        """Stop and save; reports a process that had already died instead of success.
+
+        See `stop_acquisition_reply`, which also returns the `error_code`.
+        """
+        reply = self.stop_acquisition_reply(acquisition_uuid)
+        return bool(reply["success"]), reply.get("error")

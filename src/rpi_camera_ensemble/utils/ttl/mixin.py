@@ -6,6 +6,8 @@ from typing import Protocol
 
 import numpy as np
 
+from rpi_camera_ensemble.utils.atomic import atomic_open, atomic_savez
+
 
 class SaveFormat(StrEnum):
     CSV = ".csv"
@@ -23,7 +25,7 @@ def _resolve_filepath(filepath: Path, fmt: SaveFormat) -> Path:
 
 
 def _save_events_csv(filepath: Path, events: list[tuple]) -> None:
-    with filepath.open("w", newline="") as f:
+    with atomic_open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["timestamp", "data"])
         writer.writerows(events)
@@ -37,11 +39,7 @@ def _save_events_npz(filepath: Path, events: list[tuple]) -> None:
     else:
         timestamps = np.array([], dtype=float)
         data = np.array([], dtype=np.uint8)
-    np.savez(
-        filepath.with_suffix(""),  # np.savez appends .npz itself
-        timestamp=timestamps,
-        data=data,
-    )
+    atomic_savez(filepath, timestamp=timestamps, data=data)
 
 
 class HasEvents(Protocol):

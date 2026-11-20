@@ -27,6 +27,9 @@ class TTLOutMode(StrEnum):
 
 class CameraBackend(StrEnum):
     PICAMERA2 = "picamera2"
+    # Frames from a timer instead of a sensor, with the picamera2 settings (frame rate,
+    # bitrate): runs the agent and conductor without a camera, e.g. in CI.
+    FAKE = "fake"
 
 
 class CameraStatus(StrEnum):
@@ -92,7 +95,8 @@ class CameraConfig(ConfigMixin, StrictModel):
     @model_validator(mode="after")
     def ensure_backend_params(self) -> Self:
         """Auto-create backend params if not provided."""
-        if self.backend == CameraBackend.PICAMERA2 and self.picamera2 is None:
+        uses_picamera2 = (CameraBackend.PICAMERA2, CameraBackend.FAKE)
+        if self.backend in uses_picamera2 and self.picamera2 is None:
             self.picamera2 = Picamera2Params()
 
         # Add other backends here in the future:
@@ -103,7 +107,7 @@ class CameraConfig(ConfigMixin, StrictModel):
 
     def get_camera_params(self) -> Picamera2Params:
         """Get camera parameters for selected backend."""
-        if self.backend == CameraBackend.PICAMERA2:
+        if self.backend in (CameraBackend.PICAMERA2, CameraBackend.FAKE):
             # After validation, this is guaranteed to exist
             assert self.picamera2 is not None
             return self.picamera2

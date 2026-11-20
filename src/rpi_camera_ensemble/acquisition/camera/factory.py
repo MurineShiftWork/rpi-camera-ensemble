@@ -18,6 +18,10 @@ class CameraFactory:
             )
 
             return Picamera2Impl
+        if backend == CameraBackend.FAKE:
+            from rpi_camera_ensemble.acquisition.camera.fake import FakeCamera
+
+            return FakeCamera
         # NOTE: other backends go here
         # elif backend == CameraBackend.PICAMERA:
         #     from .picamera_impl import PiCameraImpl

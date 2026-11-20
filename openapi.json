@@ -741,7 +741,8 @@
       },
       "CameraBackend": {
         "enum": [
-          "picamera2"
+          "picamera2",
+          "fake"
         ],
         "title": "CameraBackend",
         "type": "string"

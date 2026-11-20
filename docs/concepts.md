@@ -105,6 +105,16 @@ and `failed` name every agent's outcome. Pass `raise_on_failure=False` to get th
 results instead and decide whether to continue without the failed agents. The
 `rce-conductor run` command exits with status 1 when any agent failed.
 
+## Fake camera
+
+`camera_config.backend: fake` replaces the sensor with a timer at
+`picamera2.framerate`. Everything else is the real code: the agent API, the
+acquisition process, the conductor and the msw backend. Each recorded frame calls
+the TTL-out callback and adds a row to the `ttl_out` timestamps (`sensor_ts` is the
+monotonic time of the tick). The video file holds one line per frame, not a video.
+The end-to-end tests in `tests/tests/test_integration` run on it with TTL off
+(`out_pin: null`, `in_pin: null`), since the test host has no GPIO.
+
 ## TTL sync backends
 
 Each agent can emit hardware TTL pulses to synchronise the camera frame timestamps

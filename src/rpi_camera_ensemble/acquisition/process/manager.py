@@ -40,6 +40,8 @@ KILL_JOIN_S = 2.0
 # A status snapshot older than this means the process is stuck (it publishes one
 # every HEARTBEAT_S while it loops; a stop that flushes the encoder may take longer).
 HEARTBEAT_STALE_S = 5.0
+# Seconds between checks of the recording time against max_recording_duration_sec.
+DURATION_CHECK_S = 1.0
 
 
 class AcquisitionProcessManager:
@@ -56,6 +58,10 @@ class AcquisitionProcessManager:
         # after its process has gone
         self._state = AgentState.IDLE
         self._session: LastSession | None = None
+        # Recording limit of the current acquisition and when its recording started
+        self._max_recording_s: float | None = None
+        self._recording_since: float | None = None
+        self._duration_thread: threading.Thread | None = None
         self._command_queue: mp.Queue | None = None
         self._response_queue: mp.Queue | None = None  # command replies
         self._status_queue: mp.Queue | None = None  # status heartbeats
@@ -251,6 +257,9 @@ class AcquisitionProcessManager:
             self._acquisition_uuid = acquisition_uuid
             self._initialized = False
             self._state = AgentState.INITIALIZING
+            settings = acquisition_request.settings
+            self._max_recording_s = settings.max_recording_duration_sec
+            self._recording_since = None
             self._session = LastSession(
                 acquisition_uuid=acquisition_request.session.acquisition_uuid,
                 acquisition_name=acquisition_request.session.acquisition_name,
@@ -325,6 +334,7 @@ class AcquisitionProcessManager:
             self._status_thread = None
             self._snapshot = self._snapshot_at = None
             self._state = AgentState.IDLE
+            self._recording_since = None
 
             self._logger.info(
                 f"Acquisition process destroyed (exit code {process.exitcode})"
@@ -411,7 +421,48 @@ class AcquisitionProcessManager:
         reply = self._command("start_recording", COMMAND_TIMEOUT_S)
         if reply["success"]:
             self._state = AgentState.RECORDING
+            if self._recording_since is None:
+                self._recording_since = time.monotonic()
+                self._start_duration_check()
         return reply
+
+    def _start_duration_check(self) -> None:
+        thread = threading.Thread(
+            target=self._check_duration,
+            args=(self._acquisition_uuid,),
+            name="max-recording-duration",
+            daemon=True,
+        )
+        self._duration_thread = thread
+        thread.start()
+
+    def _check_duration(self, acquisition_uuid: str | None) -> None:
+        """Stop the recording at `max_recording_duration_sec`, on the agent's clock.
+
+        The limit holds without the conductor: a recording whose host crashed or
+        lost the network ends and is saved instead of filling the disk.
+        """
+        while True:
+            time.sleep(DURATION_CHECK_S)
+            if (
+                acquisition_uuid is None
+                or self._acquisition_uuid != acquisition_uuid
+                or self._state != AgentState.RECORDING
+                or self._recording_since is None
+                or self._max_recording_s is None
+            ):
+                return
+            elapsed = time.monotonic() - self._recording_since
+            if elapsed < self._max_recording_s:
+                continue
+            self._logger.warning(
+                f"Recording reached max_recording_duration_sec "
+                f"({self._max_recording_s:g} s): stopping it"
+            )
+            reply = self.stop_acquisition_reply(acquisition_uuid)
+            if self._session is not None and reply["success"]:
+                self._session.result = "max_duration"
+            return
 
     def stop_acquisition_reply(self, acquisition_uuid: str | UUID) -> CommandReply:
         """Stop and save; `error_code` is set whenever the stop failed.

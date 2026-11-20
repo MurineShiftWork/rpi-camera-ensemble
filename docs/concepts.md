@@ -89,6 +89,10 @@ reported as not responding. It also carries:
 - `last_session`: UUID, name, start and end of the latest acquisition and its
   result (`stopped`, `failed`, `died` or `reset`), kept after its process has gone.
 
+The agent stops a recording itself once it has run for
+`settings.max_recording_duration_sec` (default 3 h), on its own clock, and records
+the result `max_duration`; the limit holds when the host crashed or lost the network.
+
 `POST /agent/acquisition/reset` (token required) ends any acquisition whatever its
 UUID, sending it a stop first so its files are saved, and returns the agent to
 `idle`. It fails (503) only when the process is still alive after SIGKILL.

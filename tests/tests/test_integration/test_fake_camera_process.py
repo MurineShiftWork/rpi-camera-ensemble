@@ -121,3 +121,21 @@ def test_a_dead_process_is_failed_until_reset(tmp_path, make_request):
         ]
     finally:
         mgr.destroy_process()
+
+
+def test_the_agent_stops_a_recording_at_its_max_duration(tmp_path, make_request):
+    request = make_request(max_recording_duration_sec=1)
+    paths = _paths(tmp_path, request)
+    mgr = AcquisitionProcessManager(instance_name="cam1")
+    try:
+        mgr.create_process(request, paths)
+        mgr.start_recording()
+        deadline = time.monotonic() + 15
+        while mgr.get_status().agent_state != "idle" and time.monotonic() < deadline:
+            time.sleep(0.2)
+    finally:
+        mgr.destroy_process()
+    assert mgr.get_status().agent_state == "idle"
+    assert mgr.last_session.result == "max_duration"
+    frames = len(np.load(paths.ttl_out)["sensor_ts"])
+    assert 0.8 * FPS <= frames <= 3 * FPS

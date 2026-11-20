@@ -59,8 +59,7 @@ class Acquisition:
         self.frame_callback_errors: int = 0
         self.frame_callback_error: str | None = None
 
-        # General settings
-        # TODO: max_recording_duration_sec limit for Acquisition shutdown not implemented  # noqa: E501
+        # General settings (the agent's process manager enforces the limit)
         self.max_recording_duration_sec = self.settings.max_recording_duration_sec
 
         # Make Camera & TTL objects

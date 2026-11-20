@@ -28,6 +28,10 @@ VIDEO_MP4 = "video.h264.mp4"  # converted by the user, not by rce
 METADATA = "meta_acq.yaml"
 TTL_IN = "ttl_in.npz"
 TTL_OUT = "ttl_out.npz"
+# Rows appended during a recording, removed once the final file is saved; left
+# behind only when the acquisition did not stop cleanly (see acquisition.checkpoint).
+TTL_IN_PARTIAL = "ttl_in.partial"
+TTL_OUT_PARTIAL = "ttl_out.partial"
 DEBUG_ACQ_META = "debug_acq_meta.yaml"
 DEBUG_TTL_TX = "debug_ttl_tx.npz"
 

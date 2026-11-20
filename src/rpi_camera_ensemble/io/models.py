@@ -21,6 +21,8 @@ class RCEFile(BaseModel, Generic[T]):
     available: Path | None = None
     loaded: T | None = None
     error: str | None = None
+    # Loaded from the partial file a recording left behind (it did not stop cleanly)
+    recovered: bool = False
 
     @property
     def is_present(self) -> bool:
@@ -74,6 +76,27 @@ class TTLData(BaseModel):
     def from_npz(cls, path: Path) -> TTLData:
         npz = np.load(path, allow_pickle=True)
         return cls(**{k: npz[k] for k in npz.files})
+
+    @classmethod
+    def from_partial(cls, path: Path) -> TTLData:
+        """Rows a recording appended before it ended without its final save.
+
+        ``*.ttl_out.partial`` holds (sensor_ts, monotonic_ts) rows and
+        ``*.ttl_in.partial`` (kernel_ts, monotonic_ts, level, realtime_ns) rows, as
+        int64 (see ``acquisition.checkpoint``). A torn last row is dropped.
+        """
+        raw = np.fromfile(path, dtype="<i8")
+        if path.name.endswith("ttl_out.partial"):
+            rows = raw[: len(raw) // 2 * 2].reshape(-1, 2)
+            return cls(sensor_ts=rows[:, 0], monotonic_ts=rows[:, 1])
+        rows = raw[: len(raw) // 4 * 4].reshape(-1, 4)
+        return cls(
+            kernel_ts=rows[:, 0],
+            monotonic_ts=rows[:, 1],
+            data=rows[:, 2].astype(np.uint8),
+            timestamp=rows[:, 3] / 1e9,
+            kernel_ts_unit=np.array("ns"),
+        )
 
     def __len__(self) -> int:
         first = next(

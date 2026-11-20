@@ -106,6 +106,11 @@ class FakeCamera(BaseCamera):
                 "frames_missed": self._missed,
             }
 
+    def timestamp_rows(self, start: int) -> Any:
+        with self._lock:
+            rows = self._rows[start:]
+        return np.array(rows, dtype=np.int64).reshape(-1, 2)
+
     # frames
 
     def _tick(self) -> None:

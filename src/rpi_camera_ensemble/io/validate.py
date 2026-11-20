@@ -244,6 +244,11 @@ def validate_session(session: RCESession) -> SessionQC:
         elif not ttl_out.is_present:
             aqc.errors.append("ttl_out.npz missing")
         elif ttl_out.loaded is not None:
+            if ttl_out.recovered:
+                aqc.warnings.append(
+                    "ttl_out recovered from its partial file: the recording did not "
+                    "stop cleanly, its last minute of frames may be missing"
+                )
             ts = ttl_out.loaded.sensor_ts
             if ts is None or len(ts) < 2:
                 aqc.errors.append("ttl_out sensor_ts empty or single frame")

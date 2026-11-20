@@ -1,4 +1,5 @@
 import contextlib
+import itertools
 import logging
 import time
 from abc import ABC, abstractmethod
@@ -91,6 +92,22 @@ class TTLReceiverBase(ABC):
         mono = time.monotonic_ns()
         self._edge_clocks.append((int(kernel_ts), mono))
         self.events.append((time.time(), level))
+
+    def edge_rows(self, start: int) -> np.ndarray:
+        """Edges from ``start`` on as (n, 4) int64 rows of (kernel_ts, monotonic_ts,
+        level, realtime_ns); readable from another thread while recording."""
+        n = min(len(self.events), len(self._edge_clocks))
+        if start >= n:
+            return np.empty((0, 4), dtype=np.int64)
+        events = list(itertools.islice(self.events, start, n))
+        clocks = list(itertools.islice(self._edge_clocks, start, n))
+        return np.array(
+            [
+                (c[0], c[1], e[1], int(e[0] * 1e9))
+                for e, c in zip(events, clocks, strict=True)
+            ],
+            dtype=np.int64,
+        ).reshape(-1, 4)
 
     def save_events(
         self,

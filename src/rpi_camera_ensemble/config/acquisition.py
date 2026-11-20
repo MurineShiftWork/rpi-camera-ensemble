@@ -59,6 +59,14 @@ class AcquisitionPaths:
         return self._path(naming.TTL_OUT)
 
     @property
+    def ttl_in_partial(self) -> Path:
+        return self._path(naming.TTL_IN_PARTIAL)
+
+    @property
+    def ttl_out_partial(self) -> Path:
+        return self._path(naming.TTL_OUT_PARTIAL)
+
+    @property
     def debug_acq_meta(self) -> Path:
         return self._path(naming.DEBUG_ACQ_META)
 

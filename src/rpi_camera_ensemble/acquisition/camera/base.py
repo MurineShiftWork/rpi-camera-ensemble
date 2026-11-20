@@ -178,6 +178,12 @@ class BaseCamera(ABC):
         """Frame count, last frame time (monotonic ns) and gap statistics, if known."""
         return {}
 
+    def timestamp_rows(self, start: int) -> Any:
+        """Frame timestamp rows from row ``start`` on, as an (n, 2) int64 array of
+        (sensor_ts, monotonic_ts); None if the backend keeps none. Safe to call from
+        another thread while recording."""
+        return None
+
     def get_metadata(self, as_dict: bool = False) -> dict:
         try:
             return self._get_metadata_impl(as_dict=as_dict)

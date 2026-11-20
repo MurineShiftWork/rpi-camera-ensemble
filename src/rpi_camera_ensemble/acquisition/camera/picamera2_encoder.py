@@ -174,6 +174,26 @@ class TimestampH264Encoder(H264Encoder):
             self.gaps += 1
             self.frames_missed += round(gap / self.period_ns) - 1
 
+    def rows_since(self, start: int) -> np.ndarray:
+        """Stored rows from ``start`` on, readable from another thread.
+
+        Lock-free: the camera thread writes a row before it counts it in
+        ``frame_count`` and only appends chunks, so every row below a snapshot of
+        ``frame_count`` is complete and its chunk exists.
+        """
+        stop = self.frame_count
+        if start >= stop:
+            return np.empty((0, 2), dtype=np.int64)
+        size = self.chunk_frames
+        parts = []
+        i = start
+        while i < stop:
+            chunk, offset = divmod(i, size)
+            take = min(size - offset, stop - i)
+            parts.append(self._chunks[chunk][offset : offset + take])
+            i += take
+        return np.concatenate(parts)
+
     def get_timestamps(self) -> np.ndarray:
         """Return the captured timestamps, one row per stored frame."""
         if self.frames_not_stored:

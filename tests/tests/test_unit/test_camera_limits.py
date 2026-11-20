@@ -190,3 +190,13 @@ def test_boundary_allocates_when_no_chunk_is_ready(picamera_modules, monkeypatch
         enc._store_timestamp(FakeRequest(i))
     assert len(enc._chunks) == 3 and enc.frame_count == 9
     assert enc.get_timestamps()[:, 0].tolist() == list(range(9))
+
+
+def test_rows_since_reads_across_chunks(picamera_modules):
+    encoder_mod, _ = picamera_modules
+    enc = encoder_mod.TimestampH264Encoder(chunk_frames=3)
+    for i in range(8):
+        enc._store_timestamp(FakeRequest(i))
+    rows = enc.rows_since(2)
+    assert rows[:, 0].tolist() == [2, 3, 4, 5, 6, 7]
+    assert len(enc.rows_since(8)) == 0

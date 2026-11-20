@@ -59,7 +59,12 @@ _SLOTS: dict[str, _SlotSpec] = {
     naming.TTL_OUT: _SlotSpec("agent", "ttl_out", TTLData.from_npz),
     naming.VIDEO: _SlotSpec("agent", "video_h264", None),
     naming.VIDEO_MP4: _SlotSpec("agent", "video_mp4", None),
+    # Left behind by a recording that did not stop cleanly; fills the slot only when
+    # the final file is missing (the slot is then marked ``recovered``).
+    naming.TTL_IN_PARTIAL: _SlotSpec("agent", "ttl_in", TTLData.from_partial),
+    naming.TTL_OUT_PARTIAL: _SlotSpec("agent", "ttl_out", TTLData.from_partial),
 }
+_PARTIALS = frozenset({naming.TTL_IN_PARTIAL, naming.TTL_OUT_PARTIAL})
 
 
 _CORE_AGENT_SLOTS = ("ttl_out", "ttl_in", "video_h264")
@@ -83,11 +88,11 @@ def _scan(directory: Path) -> list[tuple[Path, naming.RceFileName]]:
 
 def _load_component(component: ConductorData | AgentData) -> None:
     expected = "conductor" if isinstance(component, ConductorData) else "agent"
-    for spec in _SLOTS.values():
+    for filetype, spec in _SLOTS.items():
         if spec.component_type != expected or spec.loader is None:
             continue
         slot: RCEFile = getattr(component, spec.slot_name)
-        if slot.available is None:
+        if slot.available is None or slot.recovered != (filetype in _PARTIALS):
             continue
         try:
             slot.loaded = spec.loader(slot.available)
@@ -197,7 +202,11 @@ class RCESession(BaseModel):
                         agent_id=component, timestamp=timestamp
                     )
                 slot = getattr(self.agents[component], spec.slot_name)
+                partial = name.filetype in _PARTIALS
+                if partial and slot.available is not None and not slot.recovered:
+                    continue  # the final file is there; the partial is a leftover
                 slot.available = filepath
+                slot.recovered = partial
 
         # Log completeness summary after discovery
         log.debug(repr(self))

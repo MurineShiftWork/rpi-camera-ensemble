@@ -126,6 +126,19 @@ and `failed` name every agent's outcome. Pass `raise_on_failure=False` to get th
 results instead and decide whether to continue without the failed agents. The
 `rce-conductor run` command exits with status 1 when any agent failed.
 
+## Timing files during a recording
+
+The frame timestamps (`ttl_out`) and TTL-in edges (`ttl_in`) are held in memory and
+saved as npz files when the acquisition stops. So that a killed process or a power
+loss does not lose them, a background thread in the acquisition process appends the
+rows recorded since its last pass to `*.ttl_out.partial` and `*.ttl_in.partial` every
+60 s: one append and fsync per file and minute, never a write from the camera's frame
+callback, so a slow SD card delays only that thread. After a clean stop the partial
+files are removed. One left behind means the recording did not stop cleanly: the
+reader then loads that slot from it and marks it `recovered`, and validation warns
+that up to the last minute may be missing. Format: raw int64 rows, `(sensor_ts,
+monotonic_ts)` and `(kernel_ts, monotonic_ts, level, realtime_ns)`.
+
 ## Fake camera
 
 `camera_config.backend: fake` replaces the sensor with a timer at

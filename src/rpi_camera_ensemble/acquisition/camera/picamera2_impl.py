@@ -329,6 +329,12 @@ class Picamera2Impl(BaseCamera):
             "frames_missed": enc.frames_missed,
         }
 
+    def timestamp_rows(self, start: int) -> Any:
+        enc = self.encoder
+        if not isinstance(enc, TimestampH264Encoder):
+            return None
+        return enc.rows_since(start)
+
     def _cleanup_impl(self):
         """Cleanup PiCamera2 resources."""
         # Stop preview/recording

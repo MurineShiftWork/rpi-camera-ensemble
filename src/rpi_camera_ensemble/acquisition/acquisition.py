@@ -7,7 +7,13 @@ from uuid import UUID
 
 import yaml
 
+from rpi_camera_ensemble.acquisition import checkpoint
 from rpi_camera_ensemble.acquisition.camera.factory import create_camera
+from rpi_camera_ensemble.acquisition.checkpoint import (
+    TTL_IN_COLUMNS,
+    TTL_OUT_COLUMNS,
+    TimingCheckpoint,
+)
 from rpi_camera_ensemble.config.acquisition import (
     AcquisitionConfigsResponse,
     AcquisitionDebugInfo,
@@ -36,6 +42,7 @@ class Acquisition:
     ttl_receiver: TTLReceiver | TTLReceiverBase | None = None
     _recording_started_ns: int | None = None
     _ttl_saved: bool = False
+    _checkpoint: TimingCheckpoint | None = None
 
     def __init__(
         self,
@@ -120,6 +127,7 @@ class Acquisition:
         )
         if not success:
             raise RuntimeError("Camera recording failed to start")
+        self._start_checkpoint()
 
         self.logger.info(
             f"Recording started (session: {self.session.acquisition_uuid})"
@@ -167,10 +175,12 @@ class Acquisition:
             return False
 
         # Stop camera; the TTL files are saved whatever the camera stop does
+        self._stop_checkpoint()
         try:
             success = self.camera.stop()
         finally:
             self._save_ttl_events()
+            self._discard_checkpoint()
         if not success:
             self.logger.error("Acquisition stop failed at camera stop")
             return False
@@ -185,6 +195,36 @@ class Acquisition:
         # dts = round((datetime.now() - self.session.acquisition_start_time).total_seconds(), 3)  # noqa: E501
         self.logger.info(f"Acquisition stopped [{dts}s]")
         return True
+
+    def _start_checkpoint(self) -> None:
+        """Start appending timing rows to the partial files (see `checkpoint`)."""
+        if self._checkpoint is not None:
+            return
+        files = [
+            (self.paths.ttl_out_partial, self.camera.timestamp_rows, TTL_OUT_COLUMNS)
+        ]
+        if self.ttl_receiver is not None:
+            files.append(
+                (self.paths.ttl_in_partial, self.ttl_receiver.edge_rows, TTL_IN_COLUMNS)
+            )
+        self._checkpoint = TimingCheckpoint(
+            files, interval=checkpoint.CHECKPOINT_S, logger=self.logger
+        )
+        self._checkpoint.start()
+
+    def _stop_checkpoint(self) -> None:
+        if self._checkpoint is not None:
+            self._checkpoint.stop()
+
+    def _discard_checkpoint(self) -> None:
+        """Remove the partial files once the final files are saved."""
+        if self._checkpoint is not None:
+            self._checkpoint.discard(
+                {
+                    self.paths.ttl_out_partial: self.paths.ttl_out,
+                    self.paths.ttl_in_partial: self.paths.ttl_in,
+                }
+            )
 
     def _save_ttl_events(self) -> None:
         """Save TTL-in edges and the emitter log once, each independently; never raises.
@@ -312,6 +352,7 @@ class Acquisition:
         after the camera opened), so the TTL-in edges and emitter log are saved here
         too; the camera's own cleanup saves the frame timestamps.
         """
+        self._stop_checkpoint()
         try:
             if self.camera:
                 self.write_metadata()
@@ -319,5 +360,6 @@ class Acquisition:
         finally:
             # After the camera stopped, so the emitter log has the last frame pulse
             self._save_ttl_events()
+            self._discard_checkpoint()
 
         self.logger.info("Acquisition cleanup complete")

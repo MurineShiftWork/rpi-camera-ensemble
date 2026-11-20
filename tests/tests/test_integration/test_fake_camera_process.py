@@ -63,3 +63,61 @@ def test_wrong_uuid_stop_leaves_the_recording(tmp_path, make_request):
         assert mgr.stop_acquisition_reply(request.session.acquisition_uuid)["success"]
     finally:
         mgr.destroy_process()
+
+
+def test_states_through_a_session_and_the_record_after_it(tmp_path, make_request):
+    request = make_request()
+    mgr = AcquisitionProcessManager(instance_name="cam1")
+    states = [mgr.get_status().agent_state]
+    try:
+        mgr.create_process(request, _paths(tmp_path, request))
+        states.append(mgr.get_status().agent_state)
+        mgr.start_preview()
+        states.append(mgr.get_status().agent_state)
+        mgr.start_recording()
+        states.append(mgr.get_status().agent_state)
+        mgr.stop_acquisition_reply(request.session.acquisition_uuid)
+        states.append(mgr.get_status().agent_state)
+    finally:
+        mgr.destroy_process()
+    assert states == ["idle", "ready", "previewing", "recording", "idle"]
+    last = mgr.get_status().last_session
+    assert last.acquisition_uuid == request.session.acquisition_uuid
+    assert last.result == "stopped" and last.ended >= last.started
+
+
+def test_reset_ends_a_recording_and_saves_its_files(tmp_path, make_request):
+    request = make_request()
+    paths = _paths(tmp_path, request)
+    mgr = AcquisitionProcessManager(instance_name="cam1")
+    try:
+        mgr.create_process(request, paths)
+        mgr.start_recording()
+        time.sleep(0.3)
+        assert mgr.reset()["success"]
+    finally:
+        mgr.destroy_process()
+    status = mgr.get_status()
+    assert status.agent_state == "idle" and status.last_session.result == "reset"
+    assert len(np.load(paths.ttl_out)["sensor_ts"]) > 0
+
+
+def test_a_dead_process_is_failed_until_reset(tmp_path, make_request):
+    request = make_request()
+    mgr = AcquisitionProcessManager(instance_name="cam1")
+    try:
+        mgr.create_process(request, _paths(tmp_path, request))
+        mgr.start_recording()
+        mgr._process.kill()
+        mgr._process.join(timeout=5)
+        assert mgr.get_status().agent_state == "failed"
+        refused = mgr.create_process(make_request("run2"), _paths(tmp_path, request))
+        assert not refused["success"]
+        assert mgr.reset()["success"]
+        assert mgr.get_status().agent_state == "idle"
+        assert mgr.last_session.result == "died"
+        assert mgr.create_process(make_request("run2"), _paths(tmp_path, request))[
+            "success"
+        ]
+    finally:
+        mgr.destroy_process()

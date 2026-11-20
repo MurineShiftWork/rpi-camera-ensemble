@@ -221,6 +221,12 @@ class AgentClient:
             f"{self.base_url}/agent/acquisition/record", self._request_timeout
         )
 
+    async def reset(self) -> AgentResult:
+        """End any acquisition on the agent whatever its UUID, and clear failed."""
+        return await self._command(
+            f"{self.base_url}/agent/acquisition/reset", self._stop_timeout
+        )
+
     async def stop(self, acquisition_uuid: UUID | str | None = None) -> AgentResult:
         """Stop recording and preview and end the acquisition process.
 

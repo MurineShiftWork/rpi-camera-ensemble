@@ -69,3 +69,10 @@ class AcquisitionStopResponse(BaseModel):
     # Set on failure: wrong_state, uuid_mismatch, invalid_request,
     # acquisition_failed or insufficient_storage
     error_code: str | None = Field(default=None)
+
+
+class AcquisitionResetResponse(BaseModel):
+    success: bool = Field()
+    error: str | None = Field(default=None)
+    # Set on failure: acquisition_failed (the process is still alive)
+    error_code: str | None = Field(default=None)

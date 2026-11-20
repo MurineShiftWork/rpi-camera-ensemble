@@ -81,7 +81,7 @@ def ensemble_yaml(tmp_path, agent):
                 "agents": {
                     "cam01": {
                         "api_url": f"http://127.0.0.1:{agent.config.api_port}"
-                        f"/{API_PREFIX}",
+                        f"/{API_PREFIX.strip('/')}",
                         "camera_config": camera_config,
                     }
                 },
@@ -114,3 +114,28 @@ def test_a_session_records_and_saves_the_frames(tmp_path, agent, ensemble_yaml):
     frames = len(np.load(out[0])["sensor_ts"])
     assert 0.6 * FPS <= frames <= 2.0 * FPS
     assert not agent.acquisition_process_mgr.is_running
+
+
+def test_reset_over_the_api_ends_the_recording(tmp_path, agent, ensemble_yaml):
+    import httpx
+
+    backend = RceBackend(output_dir=tmp_path / "host")
+    backend.configure({"config": str(ensemble_yaml)}, [camera.CameraUnitSpec("top")])
+    target = camera.CameraTarget(
+        acqdir=str(tmp_path / "host" / "sub" / "video"),
+        basename="vid",
+        host_relpath="sub/beh",
+        host_name="beh",
+    )
+    base = f"http://127.0.0.1:{agent.config.api_port}/{API_PREFIX.strip('/')}"
+    try:
+        backend.start(target)
+        status = httpx.get(f"{base}/agent/acquisition/status").json()
+        assert status["agent_state"] == "recording"
+        reply = httpx.post(f"{base}/agent/acquisition/reset", timeout=30)
+        assert reply.status_code == 200 and reply.json()["success"]
+        status = httpx.get(f"{base}/agent/acquisition/status").json()
+        assert status["agent_state"] == "idle"
+        assert status["last_session"]["result"] == "reset"
+    finally:
+        backend.close()

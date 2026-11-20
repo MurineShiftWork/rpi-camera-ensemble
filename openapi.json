@@ -247,6 +247,41 @@
         "title": "AcquisitionPaths",
         "type": "object"
       },
+      "AcquisitionResetResponse": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "AcquisitionResetResponse",
+        "type": "object"
+      },
       "AcquisitionSession": {
         "additionalProperties": false,
         "description": "Runtime session metadata (auto-generated).",
@@ -377,6 +412,16 @@
             ],
             "title": "Acquisition Uuid"
           },
+          "agent_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "camera_error": {
             "anyOf": [
               {
@@ -419,6 +464,16 @@
               }
             ],
             "title": "Instance Name"
+          },
+          "last_session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastSession"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "response_error": {
             "anyOf": [
@@ -712,6 +767,20 @@
         "title": "AgentInfoResponse",
         "type": "object"
       },
+      "AgentState": {
+        "description": "What the agent's acquisition is doing.\n\n``failed``: the acquisition process died, or did not exit after a stop and may\nstill hold the camera; a new init is refused until ``POST\n/agent/acquisition/reset`` clears it.",
+        "enum": [
+          "idle",
+          "initializing",
+          "ready",
+          "previewing",
+          "recording",
+          "stopping",
+          "failed"
+        ],
+        "title": "AgentState",
+        "type": "string"
+      },
       "AgentStatusResponse": {
         "properties": {
           "disk_usage": {
@@ -845,6 +914,82 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "LastSession": {
+        "description": "The agent's most recent acquisition, kept after its process has gone.",
+        "properties": {
+          "acquisition_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquisition Name"
+          },
+          "acquisition_uuid": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquisition Uuid"
+          },
+          "ended": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "started": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started"
+          }
+        },
+        "title": "LastSession",
         "type": "object"
       },
       "Picamera2Controls": {
@@ -1555,6 +1700,83 @@
           }
         ],
         "summary": "Start Recording",
+        "tags": [
+          "acquisition"
+        ]
+      }
+    },
+    "/api/v1/agent/acquisition/reset": {
+      "post": {
+        "description": "Admin: end any acquisition whatever its UUID (its files are saved) and clear\nthe ``failed`` state, so the agent takes a new init.",
+        "operationId": "reset_acquisition_api_v1_agent_acquisition_reset_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcquisitionResetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Missing or invalid API token"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Wrong state or UUID mismatch"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Invalid request or config"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Camera or process failure"
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Not enough storage"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reset Acquisition",
         "tags": [
           "acquisition"
         ]

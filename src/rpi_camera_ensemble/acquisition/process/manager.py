@@ -2,6 +2,7 @@ import logging
 import multiprocessing as mp
 import threading
 import time
+from datetime import datetime
 from queue import Empty
 from typing import Any
 from uuid import UUID
@@ -22,6 +23,8 @@ from rpi_camera_ensemble.config.acquisition import (
     AcquisitionPaths,
     AcquisitionStatusResponse,
     AgentAcquisitionRequest,
+    AgentState,
+    LastSession,
 )
 
 # Seconds to wait for the acquisition process: camera init (incl. warmup), a
@@ -49,6 +52,10 @@ class AcquisitionProcessManager:
         # Session UUID of the process, and whether its init has succeeded
         self._acquisition_uuid: str | None = None
         self._initialized = False
+        # What the acquisition is doing, and the record of the latest one, kept
+        # after its process has gone
+        self._state = AgentState.IDLE
+        self._session: LastSession | None = None
         self._command_queue: mp.Queue | None = None
         self._response_queue: mp.Queue | None = None  # command replies
         self._status_queue: mp.Queue | None = None  # status heartbeats
@@ -70,6 +77,24 @@ class AcquisitionProcessManager:
         )  # TODO: both have no specific log level?
 
     # PROPS
+    @property
+    def state(self) -> AgentState:
+        """The agent state; ``failed`` while a dead process is still registered."""
+        if self._exit_code() is not None:
+            return AgentState.FAILED
+        return self._state
+
+    @property
+    def last_session(self) -> LastSession | None:
+        return self._session
+
+    def _end_session(self, result: str, error: str | None = None) -> None:
+        """Close the session record with its result."""
+        if self._session is not None and self._session.ended is None:
+            self._session.ended = datetime.now()
+            self._session.result = result
+            self._session.error = error
+
     @property
     def is_running(self) -> bool:
         return self._process is not None and self._process.is_alive()
@@ -225,6 +250,12 @@ class AcquisitionProcessManager:
             self._process.start()
             self._acquisition_uuid = acquisition_uuid
             self._initialized = False
+            self._state = AgentState.INITIALIZING
+            self._session = LastSession(
+                acquisition_uuid=acquisition_request.session.acquisition_uuid,
+                acquisition_name=acquisition_request.session.acquisition_name,
+                started=datetime.now(),
+            )
             self._logger.info("Acquisition process started")
 
         reply = self._await_reply(INIT_REQUEST_ID, init_timeout)
@@ -234,12 +265,12 @@ class AcquisitionProcessManager:
                 "error": f"acquisition did not initialize within {init_timeout} s",
             }
         if not reply.get("success"):
+            error = reply.get("error") or "acquisition init failed"
+            self._end_session("failed", error)
             self.destroy_process()
-            return failed_reply(
-                reply.get("error") or "acquisition init failed",
-                reply.get("error_code") or ACQUISITION_FAILED,
-            )
+            return failed_reply(error, reply.get("error_code") or ACQUISITION_FAILED)
         self._initialized = True
+        self._state = AgentState.READY
         return ok_reply()
 
     def destroy_process(self, timeout: float = DESTROY_TIMEOUT_S) -> bool:
@@ -275,6 +306,7 @@ class AcquisitionProcessManager:
                     f"Acquisition process {process.pid} still alive after SIGKILL; "
                     "keeping it registered"
                 )
+                self._state = AgentState.FAILED
                 return False
 
             self._stop_log_thread.set()
@@ -292,6 +324,7 @@ class AcquisitionProcessManager:
             self._log_thread = None
             self._status_thread = None
             self._snapshot = self._snapshot_at = None
+            self._state = AgentState.IDLE
 
             self._logger.info(
                 f"Acquisition process destroyed (exit code {process.exitcode})"
@@ -306,6 +339,12 @@ class AcquisitionProcessManager:
         `response_error`, as is a process that has not published one yet (still
         initialising).
         """
+        status = self._status()
+        status.agent_state = self.state
+        status.last_session = self._session
+        return status
+
+    def _status(self) -> AcquisitionStatusResponse:
         if self._process is None:
             return AcquisitionStatusResponse(running=False, acquisition_uuid=None)
         if self._exit_code() is not None:
@@ -363,10 +402,16 @@ class AcquisitionProcessManager:
         return _from_process(reply)
 
     def start_preview(self) -> CommandReply:
-        return self._command("start_preview", COMMAND_TIMEOUT_S)
+        reply = self._command("start_preview", COMMAND_TIMEOUT_S)
+        if reply["success"] and self._state == AgentState.READY:
+            self._state = AgentState.PREVIEWING
+        return reply
 
     def start_recording(self) -> CommandReply:
-        return self._command("start_recording", COMMAND_TIMEOUT_S)
+        reply = self._command("start_recording", COMMAND_TIMEOUT_S)
+        if reply["success"]:
+            self._state = AgentState.RECORDING
+        return reply
 
     def stop_acquisition_reply(self, acquisition_uuid: str | UUID) -> CommandReply:
         """Stop and save; `error_code` is set whenever the stop failed.
@@ -380,9 +425,11 @@ class AcquisitionProcessManager:
             return failed_reply("no acquisition process", WRONG_STATE)
         if self._exit_code() is not None:
             died = self._died_message()
+            self._end_session("died", died)
             self.destroy_process()
             return failed_reply(died, ACQUISITION_FAILED)
 
+        before, self._state = self._state, AgentState.STOPPING
         reply = self._request(
             AcquisitionCommand(
                 command="stop", params={"acquisition_uuid": str(acquisition_uuid)}
@@ -390,6 +437,7 @@ class AcquisitionProcessManager:
             STOP_TIMEOUT_S,
         )
         if reply is not None and reply.get("error_code") == UUID_MISMATCH:
+            self._state = before
             return failed_reply(reply.get("error"), UUID_MISMATCH)
 
         if reply is None:
@@ -411,7 +459,36 @@ class AcquisitionProcessManager:
                 )
                 if e
             )
+        self._end_session("stopped" if result["success"] else "failed", result["error"])
         return result
+
+    def reset(self) -> CommandReply:
+        """End whatever acquisition there is, whatever its UUID, and clear ``failed``.
+
+        A live process is sent a stop with its own UUID first, so its files are
+        saved; then it is destroyed. Fails only when the process is still alive
+        after SIGKILL.
+        """
+        if self._process is None:
+            self._state = AgentState.IDLE
+            return ok_reply()
+        if self._exit_code() is None and self._acquisition_uuid is not None:
+            self._request(
+                AcquisitionCommand(
+                    command="stop", params={"acquisition_uuid": self._acquisition_uuid}
+                ),
+                STOP_TIMEOUT_S,
+            )
+        else:
+            self._end_session("died", self._died_message())
+        self._end_session("reset", "reset by request")
+        process = self._process
+        if self.destroy_process() or process is None:
+            return ok_reply()
+        return failed_reply(
+            f"acquisition process {process.pid} is still alive after SIGKILL",
+            ACQUISITION_FAILED,
+        )
 
     def stop_acquisition(self, acquisition_uuid: str | UUID) -> tuple[bool, str | None]:
         """Stop and save; reports a process that had already died instead of success.

@@ -76,6 +76,23 @@ The `start_preview()` method is available between `initialize_acquisition` and
 `start_recording` to let the camera auto-exposure algorithm settle before recording
 begins.
 
+## Agent state
+
+`GET /agent/acquisition/status` answers from the latest status the acquisition
+process published (every 0.5 s and with each command reply), so it never waits on a
+busy process; `heartbeat_age_s` is that status's age, and one older than 5 s is
+reported as not responding. It also carries:
+
+- `agent_state`: `idle`, `initializing`, `ready`, `previewing`, `recording`,
+  `stopping` or `failed`. `failed` means the process died, or did not exit after a
+  stop and may still hold the camera; a new init is refused until a reset.
+- `last_session`: UUID, name, start and end of the latest acquisition and its
+  result (`stopped`, `failed`, `died` or `reset`), kept after its process has gone.
+
+`POST /agent/acquisition/reset` (token required) ends any acquisition whatever its
+UUID, sending it a stop first so its files are saved, and returns the agent to
+`idle`. It fails (503) only when the process is still alive after SIGKILL.
+
 ## Failures
 
 The agent answers a failed acquisition command with a non-2xx status and the same body

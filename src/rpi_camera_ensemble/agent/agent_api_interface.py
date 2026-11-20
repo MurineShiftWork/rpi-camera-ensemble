@@ -20,6 +20,7 @@ from rpi_camera_ensemble.config.acquisition import (
 from rpi_camera_ensemble.config.agent import AgentConfig
 from rpi_camera_ensemble.config.api_models import (
     AcquisitionInitResponse,
+    AcquisitionResetResponse,
     AcquisitionStartPreviewResponse,
     AcquisitionStartRecordResponse,
     AcquisitionStopResponse,
@@ -35,6 +36,7 @@ AcquisitionResponse = (
     | AcquisitionStartPreviewResponse
     | AcquisitionStartRecordResponse
     | AcquisitionStopResponse
+    | AcquisitionResetResponse
 )
 
 # HTTP status for each `error_code` of a failed command. 409: the request does not
@@ -191,6 +193,11 @@ class AgentAPIInterface:
         """Start recording"""
         reply = self.agent.acquisition_process_mgr.start_recording()
         return _checked(AcquisitionStartRecordResponse, reply)
+
+    def acquisition_reset(self) -> AcquisitionResetResponse:
+        """End any acquisition whatever its UUID, saving its files, and clear failed."""
+        reply = self.agent.acquisition_process_mgr.reset()
+        return _checked(AcquisitionResetResponse, reply)
 
     def acquisition_stop(self, acquisition_uuid: str | UUID) -> AcquisitionStopResponse:
         """Stop recording and acquisition process.

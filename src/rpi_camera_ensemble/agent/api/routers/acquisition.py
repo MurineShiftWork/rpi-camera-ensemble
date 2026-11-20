@@ -24,6 +24,7 @@ from rpi_camera_ensemble.config.acquisition import (
 )
 from rpi_camera_ensemble.config.api_models import (
     AcquisitionInitResponse,
+    AcquisitionResetResponse,
     AcquisitionStartPreviewResponse,
     AcquisitionStartRecordResponse,
     AcquisitionStopResponse,
@@ -212,14 +213,15 @@ def stop_acquisition(
     )
 
 
-# @agent_acquisition_router.post("/reset")  # TODO
-# async def reset_agent():
-#     """Force stop any running acquisition and reset to clean state."""
-#     try:
-#         # Stop recording/preview without UUID check
-#         await acquisition_manager.force_stop()
-#         # Clear any cached state
-#         acquisition_manager.clear_state()
-#         return {"status": "reset_complete"}
-#     except Exception as e:
-#         raise HTTPException(status_code=500, detail=str(e))
+@agent_acquisition_router.post(
+    "/reset",
+    response_model=AcquisitionResetResponse,
+    responses=_FAILURE_RESPONSES,
+    dependencies=[Depends(require_token)],
+)
+def reset_acquisition(
+    agent: AgentAPIInterface = Depends(get_agent_interface),
+):
+    """Admin: end any acquisition whatever its UUID (its files are saved) and clear
+    the ``failed`` state, so the agent takes a new init."""
+    return _run_command(agent.acquisition_reset)

@@ -1,6 +1,7 @@
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import StrEnum
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Self, cast
 from uuid import UUID, uuid4
@@ -275,6 +276,35 @@ class AcquisitionDebugInfo(ConfigMixin, BaseModel):
     frame_callback_errors: int = 0
 
 
+class AgentState(StrEnum):
+    """What the agent's acquisition is doing.
+
+    ``failed``: the acquisition process died, or did not exit after a stop and may
+    still hold the camera; a new init is refused until ``POST
+    /agent/acquisition/reset`` clears it.
+    """
+
+    IDLE = "idle"
+    INITIALIZING = "initializing"
+    READY = "ready"
+    PREVIEWING = "previewing"
+    RECORDING = "recording"
+    STOPPING = "stopping"
+    FAILED = "failed"
+
+
+class LastSession(BaseModel):
+    """The agent's most recent acquisition, kept after its process has gone."""
+
+    acquisition_uuid: UUID | None = None
+    acquisition_name: str | None = None
+    started: datetime | None = None
+    ended: datetime | None = None
+    # stopped, failed (init or stop failed), died (process exited by itself), reset
+    result: str | None = None
+    error: str | None = None
+
+
 class AcquisitionStatusResponse(ConfigMixin, BaseModel):
     # running bool for flexible use in API response
     running: bool = Field(default=False)
@@ -289,6 +319,8 @@ class AcquisitionStatusResponse(ConfigMixin, BaseModel):
     # Seconds since the acquisition process last published its status; the reply is
     # that snapshot, so it never waits on a busy process.
     heartbeat_age_s: float | None = Field(default=None)
+    agent_state: AgentState | None = Field(default=None)
+    last_session: LastSession | None = Field(default=None)
 
 
 class AcquisitionConfigsResponse(BaseModel):

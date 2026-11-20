@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Any, TypedDict
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
 
@@ -19,6 +19,13 @@ class AcquisitionCommand(BaseModel):
     command: str
     params: dict[str, Any] = Field(default_factory=dict)
     timestamp: datetime = Field(default_factory=datetime.now)
+    # Echoed in the reply, so the manager can drop a late reply to an earlier command
+    # that timed out instead of taking it as the answer to this one.
+    request_id: str = Field(default_factory=lambda: uuid4().hex)
+
+
+# `request_id` of the reply to the process's own initialisation.
+INIT_REQUEST_ID = "init"
 
 
 # `error_code` values of failed command replies, from the acquisition process and

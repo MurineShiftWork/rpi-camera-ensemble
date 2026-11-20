@@ -36,6 +36,7 @@ def test_init_preview_record_stop_saves_the_frames(tmp_path, make_request):
         status = mgr.get_status()
         assert status.status == "recording"
         assert status.debug_info.frames > 0
+        assert status.heartbeat_age_s < 1.0  # published while recording
         uuid = request.session.acquisition_uuid
         assert mgr.stop_acquisition_reply(uuid)["success"]
     finally:

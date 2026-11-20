@@ -1,12 +1,14 @@
 import logging
 import multiprocessing as mp
 import threading
+import time
 from queue import Empty
 from typing import Any
 from uuid import UUID
 
 from rpi_camera_ensemble.acquisition.process.models import (
     ACQUISITION_FAILED,
+    INIT_REQUEST_ID,
     UUID_MISMATCH,
     WRONG_STATE,
     AcquisitionCommand,
@@ -32,6 +34,9 @@ STOP_TIMEOUT_S = 20.0
 # Then SIGTERM, then SIGKILL, each with KILL_JOIN_S to take effect.
 DESTROY_TIMEOUT_S = 15.0
 KILL_JOIN_S = 2.0
+# A status snapshot older than this means the process is stuck (it publishes one
+# every HEARTBEAT_S while it loops; a stop that flushes the encoder may take longer).
+HEARTBEAT_STALE_S = 5.0
 
 
 class AcquisitionProcessManager:
@@ -45,10 +50,15 @@ class AcquisitionProcessManager:
         self._acquisition_uuid: str | None = None
         self._initialized = False
         self._command_queue: mp.Queue | None = None
-        self._response_queue: mp.Queue | None = None  # For status responses
+        self._response_queue: mp.Queue | None = None  # command replies
+        self._status_queue: mp.Queue | None = None  # status heartbeats
         self._log_queue: mp.Queue | None = None
+        # Latest status heartbeat and when it arrived (time.monotonic)
+        self._snapshot: dict[str, Any] | None = None
+        self._snapshot_at: float | None = None
 
         self._log_thread: threading.Thread | None = None
+        self._status_thread: threading.Thread | None = None
         self._stop_log_thread = threading.Event()
         self._lock = threading.Lock()
         self._request_lock = threading.Lock()
@@ -82,6 +92,17 @@ class AcquisitionProcessManager:
             except Empty:
                 continue
 
+    def _status_reader(self, queue: mp.Queue) -> None:
+        """Keep the latest status heartbeat of the process."""
+        while not self._stop_log_thread.is_set():
+            try:
+                snapshot = queue.get(timeout=0.5)
+            except Empty:
+                continue
+            except (EOFError, OSError, ValueError):
+                return
+            self._snapshot, self._snapshot_at = snapshot, time.monotonic()
+
     def _send_command(self, command: AcquisitionCommand) -> None:
         if self._command_queue is None:
             self._logger.warning(
@@ -96,15 +117,6 @@ class AcquisitionProcessManager:
 
         self._command_queue.put(command.model_dump_json())
         self._logger.debug(f"Sent command '{command.command}'")
-
-    def _clear_response_queue(self):
-        # Clear any stale responses
-        while self._response_queue is not None and not self._response_queue.empty():
-            try:
-                if self._response_queue is not None:
-                    self._response_queue.get_nowait()
-            except Empty:
-                break
 
     def _exit_code(self) -> int | None:
         """Exit code if the process exists but is no longer alive, else None."""
@@ -121,16 +133,41 @@ class AcquisitionProcessManager:
     def _request(
         self, command: AcquisitionCommand, timeout: float
     ) -> dict[str, Any] | None:
-        """Send a command and wait for the process's reply; None on timeout."""
+        """Send a command and wait for its reply; None on timeout.
+
+        Replies carry the command's `request_id`. One with another id is the late
+        reply to an earlier command that timed out, and is dropped.
+        """
+        return self._await_reply(command.request_id, timeout, command)
+
+    def _await_reply(
+        self,
+        request_id: str,
+        timeout: float,
+        command: AcquisitionCommand | None = None,
+    ) -> dict[str, Any] | None:
         with self._request_lock:
-            self._clear_response_queue()
-            self._send_command(command)
-            if self._response_queue is None:
+            if command is not None:
+                self._send_command(command)
+            queue = self._response_queue
+            if queue is None:
                 return None
-            try:
-                return self._response_queue.get(timeout=timeout)
-            except Empty:
-                return None
+            deadline = time.monotonic() + timeout
+            while (remaining := deadline - time.monotonic()) > 0:
+                try:
+                    reply = queue.get(timeout=remaining)
+                except Empty:
+                    return None
+                if reply.get("request_id") == request_id:
+                    status = reply.pop("status", None)
+                    if status is not None:
+                        self._snapshot, self._snapshot_at = status, time.monotonic()
+                    return reply
+                self._logger.warning(
+                    f"Dropped a late reply to request {reply.get('request_id')!r} "
+                    f"(waiting for {request_id!r})"
+                )
+            return None
 
     # CREATE/DESTROY PROCESS
     def create_process(
@@ -161,12 +198,18 @@ class AcquisitionProcessManager:
 
             self._command_queue = mp.Queue()
             self._response_queue = mp.Queue()
+            self._status_queue = mp.Queue()
             self._log_queue = mp.Queue()
+            self._snapshot = self._snapshot_at = None
 
-            # Logging
+            # Logging and status heartbeats
             self._stop_log_thread.clear()
             self._log_thread = threading.Thread(target=self._log_reader, daemon=True)
             self._log_thread.start()
+            self._status_thread = threading.Thread(
+                target=self._status_reader, args=(self._status_queue,), daemon=True
+            )
+            self._status_thread.start()
 
             # Create and start process
             self._process = AcquisitionProcess(
@@ -177,15 +220,15 @@ class AcquisitionProcessManager:
                 command_queue=self._command_queue,
                 response_queue=self._response_queue,
                 log_queue=self._log_queue,
+                status_queue=self._status_queue,
             )
             self._process.start()
             self._acquisition_uuid = acquisition_uuid
             self._initialized = False
             self._logger.info("Acquisition process started")
 
-        try:
-            reply = self._response_queue.get(timeout=init_timeout)
-        except Empty:
+        reply = self._await_reply(INIT_REQUEST_ID, init_timeout)
+        if reply is None:
             reply = {
                 "success": False,
                 "error": f"acquisition did not initialize within {init_timeout} s",
@@ -235,16 +278,20 @@ class AcquisitionProcessManager:
                 return False
 
             self._stop_log_thread.set()
-            if self._log_thread:
-                self._log_thread.join(timeout=1)
+            for thread in (self._log_thread, self._status_thread):
+                if thread:
+                    thread.join(timeout=1)
 
             self._process = None
             self._acquisition_uuid = None
             self._initialized = False
             self._command_queue = None
             self._response_queue = None
+            self._status_queue = None
             self._log_queue = None
             self._log_thread = None
+            self._status_thread = None
+            self._snapshot = self._snapshot_at = None
 
             self._logger.info(
                 f"Acquisition process destroyed (exit code {process.exitcode})"
@@ -252,24 +299,37 @@ class AcquisitionProcessManager:
             return True
 
     # COMMANDS TO PROCESS
-    def get_status(self, timeout: float = 2) -> AcquisitionStatusResponse:
-        """Request status from process and wait for response."""
+    def get_status(self) -> AcquisitionStatusResponse:
+        """The process's latest status heartbeat; never waits on the process.
+
+        A heartbeat older than `HEARTBEAT_STALE_S` is returned with a
+        `response_error`, as is a process that has not published one yet (still
+        initialising).
+        """
         if self._process is None:
             return AcquisitionStatusResponse(running=False, acquisition_uuid=None)
         if self._exit_code() is not None:
             return AcquisitionStatusResponse(
                 running=False, response_error=self._died_message()
             )
-
-        reply = self._request(AcquisitionCommand(command="get_status"), timeout)
-        if reply is None:
+        snapshot, at = self._snapshot, self._snapshot_at
+        if snapshot is None or at is None:
             return AcquisitionStatusResponse(
                 running=True,
-                response_error=(
-                    f"acquisition process alive but not responding ({timeout} s)"
+                acquisition_uuid=(
+                    UUID(self._acquisition_uuid) if self._acquisition_uuid else None
                 ),
+                instance_name=self._instance_name,
+                response_error="no status from the acquisition process yet",
             )
-        return AcquisitionStatusResponse.model_validate(reply)
+        status = AcquisitionStatusResponse.model_validate(snapshot)
+        status.heartbeat_age_s = round(time.monotonic() - at, 3)
+        if status.heartbeat_age_s > HEARTBEAT_STALE_S:
+            status.response_error = (
+                "acquisition process alive but not responding (last status "
+                f"{status.heartbeat_age_s:.1f} s ago)"
+            )
+        return status
 
     def get_config(self, timeout: float = 2) -> AcquisitionConfigsResponse:
         if self._process is None:
@@ -287,8 +347,8 @@ class AcquisitionProcessManager:
         return AcquisitionConfigsResponse.model_validate(reply)
 
     def get_acquisition_uuid(self) -> UUID | str | None:
-        status = self.get_status()
-        return status.acquisition_uuid
+        """UUID of the session the process was started for, None without one."""
+        return self._acquisition_uuid if self._process is not None else None
 
     def _command(self, name: str, timeout: float, **params: Any) -> CommandReply:
         if self._process is None:

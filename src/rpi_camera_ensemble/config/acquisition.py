@@ -286,6 +286,9 @@ class AcquisitionStatusResponse(ConfigMixin, BaseModel):
     camera_error: str | None = Field(default=None)
 
     debug_info: AcquisitionDebugInfo | None = Field(default=None)
+    # Seconds since the acquisition process last published its status; the reply is
+    # that snapshot, so it never waits on a busy process.
+    heartbeat_age_s: float | None = Field(default=None)
 
 
 class AcquisitionConfigsResponse(BaseModel):

@@ -6,11 +6,13 @@ import time
 import traceback
 from collections.abc import Callable
 from logging.handlers import QueueHandler
+from typing import Any
 from uuid import UUID
 
 from rpi_camera_ensemble.acquisition.acquisition import Acquisition, UUIDMismatchError
 from rpi_camera_ensemble.acquisition.process.models import (
     ACQUISITION_FAILED,
+    INIT_REQUEST_ID,
     INVALID_REQUEST,
     UUID_MISMATCH,
     WRONG_STATE,
@@ -20,6 +22,9 @@ from rpi_camera_ensemble.config.acquisition import (
     AcquisitionPaths,
     AgentAcquisitionRequest,
 )
+
+# Seconds between status snapshots the process publishes for the agent.
+HEARTBEAT_S = 0.5
 
 
 class AcquisitionProcess(mp.Process):
@@ -32,12 +37,16 @@ class AcquisitionProcess(mp.Process):
     stop_signal: mp.synchronize.Event
     command_queue: mp.Queue
     response_queue: mp.Queue
+    status_queue: "mp.Queue | None"
     log_queue: mp.Queue
     log_level: int | str
     logger: logging.Logger
 
     command_handlers: dict[str, Callable]
     acquisition: Acquisition | None = None
+    # request_id of the command being handled; replies carry it
+    _request_id: str = INIT_REQUEST_ID
+    _last_heartbeat: float = 0.0
 
     def __init__(
         self,
@@ -49,6 +58,7 @@ class AcquisitionProcess(mp.Process):
         response_queue: mp.Queue,
         log_queue: mp.Queue,
         log_level: int | str = "DEBUG",
+        status_queue: "mp.Queue | None" = None,
     ):
         super().__init__()
         # Per instance: one Event on the class would stay set after the first stop and
@@ -62,6 +72,7 @@ class AcquisitionProcess(mp.Process):
         self.command_queue = command_queue
         self.response_queue = response_queue
         self.log_queue = log_queue
+        self.status_queue = status_queue
         self.log_level: int | str = log_level
 
     # Init / loop
@@ -89,7 +100,6 @@ class AcquisitionProcess(mp.Process):
             "start_preview": self.handle_start_preview,
             "start_recording": self.handle_start_recording,
             "stop": self.handle_stop,
-            "get_status": self.handle_get_status,
             "get_config": self.handle_get_config,
         }
         self.logger.info("Setup commands")
@@ -141,6 +151,7 @@ class AcquisitionProcess(mp.Process):
             self.on_start()
             while not self.stop_signal.is_set():
                 try:
+                    self._heartbeat()
                     self._step()
                 except (Exception, KeyboardInterrupt) as e:
                     self.logger.error(f"Error in process loop: {e!r}")
@@ -153,6 +164,7 @@ class AcquisitionProcess(mp.Process):
         if not self.command_queue.empty():
             command_msg = self.command_queue.get()
             command_msg = AcquisitionCommand.model_validate_json(command_msg)
+            self._request_id = command_msg.request_id
 
             handler = self.command_handlers.get(command_msg.command, None)
             if handler:
@@ -164,15 +176,49 @@ class AcquisitionProcess(mp.Process):
         # Sleep briefly to avoid a busy wait
         time.sleep(0.1)
 
+    def _heartbeat(self) -> None:
+        """Publish the status for the agent every `HEARTBEAT_S`.
+
+        The agent answers status requests from the latest snapshot, so a status poll
+        never waits behind a command, and the snapshot's age shows a stuck process.
+        """
+        if self.status_queue is None or self.acquisition is None:
+            return
+        now = time.monotonic()
+        if now - self._last_heartbeat < HEARTBEAT_S:
+            return
+        self._last_heartbeat = now
+        status = self._status_snapshot()
+        if status is not None:
+            self.status_queue.put(status)
+
     # Command handlers
     def _reply(
         self, success: bool, error: str | None = None, error_code: str | None = None
     ) -> None:
         """Answer the manager's pending request (init or a command)."""
-        reply = {"success": success, "error": error}
+        reply: dict[str, Any] = {
+            "success": success,
+            "error": error,
+            "request_id": self._request_id,
+        }
         if error_code is not None:
             reply["error_code"] = error_code
+        # The status after the command, so a status read right after it is current
+        # without waiting for the next heartbeat.
+        status = self._status_snapshot()
+        if status is not None:
+            reply["status"] = status
         self.response_queue.put(reply)
+
+    def _status_snapshot(self) -> dict | None:
+        if self.acquisition is None:
+            return None
+        try:
+            return self.acquisition.get_status().model_dump(mode="json")
+        except Exception:  # noqa: BLE001 - a reply must go out whatever the status does
+            self.logger.debug("status not read for the reply", exc_info=True)
+            return None
 
     def handle_start_preview(self, **params) -> None:
         """Handle start preview command."""
@@ -244,16 +290,9 @@ class AcquisitionProcess(mp.Process):
             self.logger.error(f"Stop finished with an error: {error}")
             self._reply(False, f"Failed to stop: {error}", ACQUISITION_FAILED)
 
-    def handle_get_status(self, **params) -> None:
-        """Handle status request."""
-        if self.acquisition is not None:
-            status = self.acquisition.get_status().model_dump(mode="json")
-            self.response_queue.put(status)
-            self.logger.info(f"Acquisition status: {status}")
-
     def handle_get_config(self, **params) -> None:
         """Handle config request."""
         if self.acquisition is not None:
             config = self.acquisition.get_config().model_dump(mode="json")
-            self.response_queue.put(config)
+            self.response_queue.put({**config, "request_id": self._request_id})
             self.logger.info(f"Config retrieved: {config}")

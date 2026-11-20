@@ -162,7 +162,8 @@ def test_child_stop_from_initialized_succeeds_and_exits(tmp_path):
     acq = make_acquisition(tmp_path, CameraStatus.INITIALIZED)
     proc = make_process(acq)
     proc.handle_stop(acquisition_uuid=str(acq.session.acquisition_uuid))
-    assert proc.response_queue.get_nowait() == {"success": True, "error": None}
+    reply = proc.response_queue.get_nowait()
+    assert reply["success"] is True and reply["error"] is None
     assert proc.stop_signal.flag
     assert saved(tmp_path) == ["s.emitter.npz", "s.ttl_in.npz"]
 

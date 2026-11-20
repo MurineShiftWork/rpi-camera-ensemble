@@ -143,3 +143,73 @@ def test_repeated_init_skips_disk_check_and_paths():
         _request("11111111-1111-1111-1111-111111111111")
     )
     assert reply.success is True
+
+
+# Request ids and status heartbeats
+
+
+def test_a_late_reply_to_an_earlier_command_is_dropped():
+    import queue
+
+    from rpi_camera_ensemble.acquisition.process.models import AcquisitionCommand
+
+    mgr = manager_with(LiveProcess())
+    mgr._command_queue = queue.Queue()
+    mgr._response_queue = queue.Queue()
+    command = AcquisitionCommand(command="start_recording")
+    # the reply to a preview that timed out arrives first
+    mgr._response_queue.put({"success": False, "request_id": "earlier"})
+    mgr._response_queue.put(
+        {
+            "success": True,
+            "request_id": command.request_id,
+            "status": {"running": True, "status": "recording"},
+        }
+    )
+    reply = mgr._request(command, timeout=1)
+    assert reply["success"] is True and "status" not in reply
+    assert mgr.get_status().status == "recording"  # the reply's status
+
+
+def test_only_late_replies_time_out():
+    import queue
+
+    from rpi_camera_ensemble.acquisition.process.models import AcquisitionCommand
+
+    mgr = manager_with(LiveProcess())
+    mgr._command_queue = queue.Queue()
+    mgr._response_queue = queue.Queue()
+    mgr._response_queue.put({"success": True, "request_id": "earlier"})
+    assert mgr._request(AcquisitionCommand(command="stop"), timeout=0.2) is None
+
+
+def test_status_is_the_latest_heartbeat_without_asking_the_process():
+    import time
+
+    mgr = manager_with(LiveProcess())
+    mgr._snapshot = {"running": True, "status": "recording"}
+    mgr._snapshot_at = time.monotonic() - 0.2
+    status = mgr.get_status()
+    assert status.status == "recording" and status.response_error is None
+    assert 0.2 <= status.heartbeat_age_s < 1
+
+
+def test_an_old_heartbeat_is_reported_as_not_responding():
+    import time
+
+    from rpi_camera_ensemble.acquisition.process.manager import HEARTBEAT_STALE_S
+
+    mgr = manager_with(LiveProcess())
+    mgr._snapshot = {"running": True, "status": "recording"}
+    mgr._snapshot_at = time.monotonic() - HEARTBEAT_STALE_S - 1
+    status = mgr.get_status()
+    assert status.status == "recording"  # the last one known
+    assert "not responding" in status.response_error
+
+
+def test_no_heartbeat_yet_while_initialising():
+    mgr = manager_with(LiveProcess())
+    mgr._acquisition_uuid = "11111111-1111-1111-1111-111111111111"
+    status = mgr.get_status()
+    assert status.running and "no status" in status.response_error
+    assert str(status.acquisition_uuid) == mgr._acquisition_uuid

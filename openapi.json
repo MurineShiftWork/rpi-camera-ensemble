@@ -398,6 +398,17 @@
               }
             ]
           },
+          "heartbeat_age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat Age S"
+          },
           "instance_name": {
             "anyOf": [
               {

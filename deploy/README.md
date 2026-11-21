@@ -23,6 +23,13 @@ ansible-playbook -i inventory.ini deploy.yaml
 ansible-playbook -i inventory.ini deploy.yaml -e ttl_library=pigpio
 ```
 
+## Settings and where to set them
+
+The play's defaults are role defaults (`roles/rce_defaults/defaults/main.yaml`), the lowest
+Ansible precedence: the inventory overrides any of them for the group (`[rpis:vars]`) or per
+host, and `-e` on the command line overrides both. Set a rig's settings in its inventory;
+edit the defaults file only to change them for every rig.
+
 ## Releases
 
 Each rig runs the release its inventory names in `rce_version` (per group or per host), so
@@ -37,6 +44,11 @@ assets:
 - the wheel: with `rce_source: github` (default) the control machine downloads it and
   copies it to the Pi, and the play checks its sha256 against the pin; with
   `rce_source: pypi` the Pi downloads it and pip checks the hash.
+
+The repository is private, so its release assets need a GitHub login. The control machine
+downloads them with `gh release download` (`rce_download: gh`, default): log in once with
+`gh auth login`, or export `GH_TOKEN` with read access to the repository. `rce_download: url`
+fetches plain HTTPS from `rce_release_url` instead, for a public mirror.
 
 The control machine keeps the downloads in `deploy/.rce-cache/<version>/`. On the Pi, pip
 installs with `--require-hashes --no-deps`, so nothing is resolved at deploy time and a
@@ -79,7 +91,8 @@ still on the Pi.
 `-e package_wheel=<wheel>` installs a local wheel instead, e.g. one from `uv build` in a
 checkout with `.git`. A dev version (untagged or modified checkout) needs
 `-e allow_dev_build=true`. Add `-e package_requirements=<a release's requirements file>` to
-pin its dependencies; without one, pip resolves them from PyPI.
+pin its dependencies; without one, pip resolves them from PyPI. A release wheel passed this
+way with its own release's requirements file is checked against the pinned sha256 too.
 
 ## Running acquisitions
 
@@ -110,7 +123,7 @@ The unit sandboxes the agent: `NoNewPrivileges=yes`, `ProtectSystem=strict` with
 `data_dir` and `agent_log_dir` writable (plus its runtime dir `/run/rce-agent`), and
 `PrivateTmp=yes`. Both dirs must exist when the unit starts; the play creates them. The unit
 also waits for the mount that holds `data_dir` (`RequiresMountsFor`). `app_user`, `data_dir`
-and `agent_log_dir` are in `group_vars/all.yaml`; set them per host in the inventory and the
+and `agent_log_dir` are role defaults; set them per host in the inventory and the
 agent config and the unit's `ReadWritePaths` follow. A hand-edited agent config that points
 elsewhere needs the unit changed to match.
 
@@ -170,7 +183,8 @@ inventory (e.g. `boot_cma_mb=256` on a 1 GB board).
 
 ## TTL library
 
-Set in `group_vars/all.yaml`, or per host in the inventory:
+Set in the inventory, for the group (`[rpis:vars]`) or per host (defaults in
+`roles/rce_defaults/defaults/main.yaml`):
 
 ```yaml
 ttl_library: lgpio   # lgpio (default) or pigpio

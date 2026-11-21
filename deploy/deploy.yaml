@@ -2,10 +2,13 @@
 - name: Provision Raspberry Pi fleet
   hosts: rpis
   become: yes
+  # Only defaults (roles/rce_defaults/defaults/main.yaml): the inventory overrides them.
+  roles:
+    - rce_defaults
   vars:
     required_python_version: "3.11"
 
-    # The release to install is rce_version (group_vars, pinned per rig in the
+    # The release to install is rce_version (a role default, pinned per rig in the
     # inventory). package_wheel deploys a local wheel instead (e.g. a dev build from
     # `uv build`), with the dependencies of package_requirements (a release's hashed
     # requirements file) or, without one, resolved by pip as the wheel asks.
@@ -27,8 +30,8 @@
     agent_api_port: 8876
     # Restart the agent even when it reports a running acquisition (ends the recording).
     force_restart: false
-    # app_user, data_dir and agent_log_dir are in group_vars/all.yaml so a host can
-    # override them in the inventory (play vars would take precedence over host vars).
+    # app_user, data_dir and agent_log_dir are role defaults so the inventory can
+    # override them (play vars would take precedence over inventory vars).
 
     # Full OS dist-upgrade (kernel, firmware, libcamera); off so an app deploy leaves the
     # OS and camera stack of a rig as it is.
@@ -90,6 +93,10 @@
         rce_release: >-
           {{ (package_wheel | basename).split('-')[1] if package_wheel | length > 0
              else rce_version | default('') | string | regex_replace('^v', '') }}
+        # As facts, so the control-machine download below sees every host's choice
+        # (role defaults are not in hostvars).
+        rce_host_source: "{{ rce_source }}"
+        rce_host_ttl_library: "{{ ttl_library }}"
 
     - name: Require a release version
       assert:
@@ -116,7 +123,12 @@
       run_once: true
       vars:
         rce_releases: "{{ ansible_play_hosts | map('extract', hostvars, 'rce_release') | unique }}"
-        rce_ttl_libraries: "{{ ansible_play_hosts | map('extract', hostvars, 'ttl_library') | unique }}"
+        rce_ttl_libraries: "{{ ansible_play_hosts | map('extract', hostvars, 'rce_host_ttl_library') | unique }}"
+        # releases whose wheel comes from the release assets (rce_source=github)
+        rce_github_releases: >-
+          {{ ansible_play_hosts | map('extract', hostvars)
+             | selectattr('rce_host_source', 'equalto', 'github')
+             | map(attribute='rce_release') | unique | list }}
       block:
         - name: Make a cache dir per release
           file:
@@ -125,22 +137,48 @@
             mode: "0755"
           loop: "{{ rce_releases }}"
 
-        - name: Download the hashed requirements of each release
+        - name: Download the hashed requirements of each release with gh (rce_download=gh)
+          command: >-
+            gh release download v{{ item.0 }} --repo {{ rce_repo }}
+            --dir {{ rce_cache_dir }}/{{ item.0 }} --skip-existing
+            --pattern rpi_camera_ensemble-{{ item.0 }}-requirements-{{ item.1 }}.txt
+          args:
+            creates: "{{ rce_cache_dir }}/{{ item.0 }}/rpi_camera_ensemble-{{ item.0 }}-requirements-{{ item.1 }}.txt"
+          loop: "{{ rce_releases | product(rce_ttl_libraries) | list }}"
+          when: rce_download == 'gh'
+
+        - name: Look for each release's wheel in the cache (rce_download=gh)
+          stat:
+            path: "{{ rce_cache_dir }}/{{ item }}/rpi_camera_ensemble-{{ item }}-py3-none-any.whl"
+          register: rce_cached_wheels
+          loop: "{{ rce_github_releases }}"
+          when: rce_download == 'gh'
+
+        - name: Download the wheel of each release with gh (rce_source=github)
+          command: >-
+            gh release download v{{ item.item }} --repo {{ rce_repo }}
+            --dir {{ rce_cache_dir }}/{{ item.item }} --skip-existing
+            --pattern rpi_camera_ensemble-{{ item.item }}-py3-none-any.whl
+          loop: "{{ rce_cached_wheels.results | default([]) }}"
+          when:
+            - rce_download == 'gh'
+            - not (item.stat.exists | default(false))
+
+        - name: Download the hashed requirements of each release (rce_download=url)
+          when: rce_download == 'url'
           get_url:
             url: "{{ rce_release_url }}/v{{ item.0 }}/rpi_camera_ensemble-{{ item.0 }}-requirements-{{ item.1 }}.txt"
             dest: "{{ rce_cache_dir }}/{{ item.0 }}/rpi_camera_ensemble-{{ item.0 }}-requirements-{{ item.1 }}.txt"
             mode: "0644"
           loop: "{{ rce_releases | product(rce_ttl_libraries) | list }}"
 
-        - name: Download the wheel of each release (rce_source=github)
+        - name: Download the wheel of each release (rce_source=github, rce_download=url)
+          when: rce_download == 'url'
           get_url:
             url: "{{ rce_release_url }}/v{{ item }}/rpi_camera_ensemble-{{ item }}-py3-none-any.whl"
             dest: "{{ rce_cache_dir }}/{{ item }}/rpi_camera_ensemble-{{ item }}-py3-none-any.whl"
             mode: "0644"
-          loop: >-
-            {{ ansible_play_hosts | map('extract', hostvars)
-               | selectattr('rce_source', 'equalto', 'github')
-               | map(attribute='rce_release') | unique }}
+          loop: "{{ rce_github_releases }}"
 
     - name: Set the release files of each host
       vars:
@@ -418,9 +456,10 @@
             fail_msg: >-
               {{ rce_local_wheel | basename }} has sha256 {{ rce_wheel_stat.stat.checksum }},
               the requirements file pins {{ rce_pinned_sha256 }}
+          # a release wheel, or a local wheel with the requirements file of its release
           when:
             - rce_local_wheel | length > 0
-            - package_wheel | length == 0
+            - package_wheel | length == 0 or (rce_pinned_version | default('')) == rce_release
 
         - name: Create the venv with system site packages
           command: python3 -m venv --system-site-packages {{ rce_release_dir }}/venv

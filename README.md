@@ -171,8 +171,8 @@ curl -H "Authorization: Bearer $RCE_API_TOKEN" http://cam01.local:8876/api/v1/ag
 ## TTL synchronization
 
 The GPIO facts of each Pi (TTL library, GPIO chip, pins, sensor mode) live in its agent
-config under `hardware`, rendered by the deploy (`deploy/group_vars/all.yaml`, overridable
-per host). The agent finds the header GPIO chip by label when it starts (`pinctrl-rp1` on a
+config under `hardware`, rendered by the deploy (defaults in
+`deploy/roles/rce_defaults/defaults/main.yaml`, set per rig or host in the inventory). The agent finds the header GPIO chip by label when it starts (`pinctrl-rp1` on a
 Pi 5, `pinctrl-bcm2711` / `pinctrl-bcm2835` on earlier models), because its number depends on
 the kernel. `camera_config.ttl` in `ensemble.yaml` leaves these fields at `agent` and
 overrides one only when it sets it. Pins are BCM GPIO numbers (0 to 27):

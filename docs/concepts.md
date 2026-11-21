@@ -166,6 +166,14 @@ installed.
 
 ## Integration with MSW (murineshiftwork)
 
+The `rce` camera backend (`msw.camera`) checks frames, not only the agents' replies. An open
+camera that delivers nothing (a ribbon or sensor fault) accepts `start_recording` and stops
+cleanly. So after the start the backend waits up to 10 s for every camera's first recorded
+frame, and a camera without one is a failed unit (`no_frames`, step `first_frame`): under
+msw's `camera_failure: raise` the run stops before it starts. At the stop, a camera whose
+status just before showed no frames or "no new frames" is reported failed (`no_frames`)
+instead of stopped.
+
 When used inside the murineshiftwork ecosystem, the conductor is typically started from
 a central session-control script. The pattern is:
 

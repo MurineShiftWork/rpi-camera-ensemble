@@ -36,8 +36,20 @@ class FakeConductor:
 
     instances: list["FakeConductor"] = []
 
-    def __init__(self, config, ensemble_config, unreachable=(), refused=(), fail=None):
+    def __init__(
+        self,
+        config,
+        ensemble_config,
+        unreachable=(),
+        refused=(),
+        fail=None,
+        frames=None,
+        camera_errors=None,
+    ):
         self.config = config
+        # per-agent frame counts and camera errors the acquisition status reports
+        self.frames = frames or {}
+        self.camera_errors = camera_errors or {}
         self.ensemble_config = ensemble_config
         self.unreachable = set(unreachable)
         self.refused = set(refused)
@@ -84,6 +96,16 @@ class FakeConductor:
             )
             for name in self.agents
         ]
+
+    def acquisition_status(self):
+        return {
+            name: {
+                "running": True,
+                "camera_error": self.camera_errors.get(name, "No error"),
+                "debug_info": {"frames": self.frames.get(name, 100)},
+            }
+            for name in self.agents
+        }
 
     def _run(self, op):
         results = EnsembleResult()
@@ -406,3 +428,37 @@ def test_conductor_console_handler_is_removed(ensemble_yaml):
     backend.preflight()
     assert root.handlers == before
     assert root.level == level
+
+
+# A camera that is open but records no frame
+
+
+def test_a_camera_without_frames_fails_at_start(ensemble_yaml, monkeypatch):
+    import rpi_camera_ensemble.integrations.msw as msw_mod
+
+    monkeypatch.setattr(msw_mod, "FIRST_FRAME_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(msw_mod, "FRAME_POLL_S", 0.05)
+    backend = make_backend(
+        frames={"cam_b": 0}, camera_errors={"cam_b": "no new frames for 3.0 s"}
+    )
+    backend.configure({"config": ensemble_yaml}, [])
+    backend.preflight()
+    by_agent = {r.extra["agent"]: r for r in backend.start(TARGET)}
+    assert by_agent["cam_a"].state == "recording"
+    failed = by_agent["cam_b"]
+    assert failed.state == "failed" and failed.error_code == "no_frames"
+    assert "no new frames for 3.0 s" in failed.error
+    assert failed.extra["step"] == "first_frame"
+
+
+def test_a_camera_whose_frames_stopped_fails_at_stop(ensemble_yaml):
+    backend = make_backend()
+    backend.configure({"config": ensemble_yaml}, [])
+    backend.preflight()
+    backend.start(TARGET)
+    conductor = FakeConductor.instances[0]
+    conductor.camera_errors["cam_c"] = "no new frames for 143.7 s"
+    by_agent = {r.extra["agent"]: r for r in backend.stop("done")}
+    assert by_agent["cam_a"].state == "stopped"
+    assert by_agent["cam_c"].state == "failed"
+    assert by_agent["cam_c"].error_code == "no_frames"

@@ -21,9 +21,10 @@ Requires the ``msw`` extra.
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from urllib.parse import urlsplit
 
 from msw_plugin_api.camera import (
@@ -41,12 +42,9 @@ from pydantic import SecretStr
 
 from rpi_camera_ensemble import __version__
 from rpi_camera_ensemble.conductor.agent_client import agent_base_url
-from rpi_camera_ensemble.conductor.models import UNREACHABLE
+from rpi_camera_ensemble.conductor.models import UNREACHABLE, AgentResult
 from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
 from rpi_camera_ensemble.config.conductor import ConductorConfig
-
-if TYPE_CHECKING:
-    from rpi_camera_ensemble.conductor.models import AgentResult
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +56,12 @@ SETTINGS_KEYS = frozenset({"config", "data_dir", "token"})
 # carry `unreachable`, `incompatible_agent` or `wrong_agent`.
 CONDUCTOR_ERROR = "conductor_error"
 AGENT_UNHEALTHY = "agent_unhealthy"
+# A camera that recorded no frame (after start, or by the stop), or whose frames had
+# stopped when it was stopped.
+NO_FRAMES = "no_frames"
+# Seconds to wait for the first recorded frame of every camera after start_recording.
+FIRST_FRAME_TIMEOUT_S = 10.0
+FRAME_POLL_S = 0.25
 _CODE_BY_STATUS = {
     401: "unauthorized",
     409: "wrong_state",
@@ -423,6 +427,10 @@ class RceBackend:
         except Exception as e:
             return self._all_failed(e, "start")
 
+        if self._conductor is not None and getattr(self._conductor, "agents", None):
+            for agent, result in self._wait_first_frames(set(failures)).items():
+                failures.setdefault(agent, ("first_frame", result))
+
         out = []
         for unit in self._units:
             if unit.excluded:
@@ -433,6 +441,59 @@ class RceBackend:
             else:
                 out.append(self._result(unit, UNIT_RECORDING, **self._session_extra()))
         return out
+
+    def _frame_status(self) -> dict[str, dict[str, Any]]:
+        """Frame count and camera error of each agent's acquisition; {} on failure."""
+        try:
+            raw = self._conductor.acquisition_status()
+        except Exception as e:  # noqa: BLE001 - the check never ends a recording
+            log.warning("rce: acquisition status not read: %s", e)
+            return {}
+        out: dict[str, dict[str, Any]] = {}
+        for agent, status in (raw or {}).items():
+            if not isinstance(status, dict) or "error" in status:
+                continue
+            info = status.get("debug_info") or {}
+            out[agent] = {
+                "frames": info.get("frames"),
+                "camera_error": status.get("camera_error") or "",
+            }
+        return out
+
+    def _wait_first_frames(self, skip: set[str]) -> dict[str, AgentResult]:
+        """Failures for agents that record no frame within FIRST_FRAME_TIMEOUT_S.
+
+        A camera that is open but delivers nothing (a CSI ribbon or sensor fault)
+        accepts start_recording; only its frame count shows it.
+        """
+        waiting = {a for a in self._conductor.agents if a not in skip}
+        status: dict[str, dict[str, Any]] = {}
+        deadline = time.monotonic() + FIRST_FRAME_TIMEOUT_S
+        while waiting:
+            status = self._frame_status()
+            if not status:
+                return {}  # no status endpoint answer: leave the start as it was
+            waiting = {a for a in waiting if not (status.get(a, {}).get("frames") or 0)}
+            if not waiting or time.monotonic() >= deadline:
+                break
+            time.sleep(FRAME_POLL_S)
+        return {
+            agent: AgentResult(
+                agent_name=agent,
+                success=False,
+                error=(
+                    f"no frame recorded within {FIRST_FRAME_TIMEOUT_S:g} s"
+                    + (
+                        f": {status[agent]['camera_error']}"
+                        if status.get(agent, {}).get("camera_error")
+                        not in (None, "", "No error")
+                        else ""
+                    )
+                ),
+                error_code=NO_FRAMES,
+            )
+            for agent in waiting
+        }
 
     def stop(self, reason: str) -> list[UnitResult]:
         """Stop every agent once; later calls return the first call's results."""
@@ -448,11 +509,13 @@ class RceBackend:
                 else self._result(unit, UNIT_STOPPED)
                 for unit in self._units
             ]
+        before = self._frame_status()
         try:
             results = conductor.stop_acquisition(raise_on_failure=False)
         except Exception as e:
             self._stop_results = self._all_failed(e, "stop_acquisition")
             return self._stop_results
+        results = _fail_frameless(results, before)
 
         out = []
         session = self._session_extra()
@@ -496,3 +559,29 @@ class RceBackend:
             status_code=result.status_code,
             **self._session_extra(),
         )
+
+
+def _fail_frameless(results: Any, before: dict[str, dict[str, Any]]) -> Any:
+    """Mark a stopped agent failed whose camera recorded nothing or had stopped.
+
+    The agent's stop succeeds for an open camera that delivered no frames, so the
+    frame count and camera error read just before the stop decide.
+    """
+    for agent, status in before.items():
+        result = results.get(agent)
+        if result is None or not result.success:
+            continue
+        frames = status.get("frames")
+        error = status.get("camera_error") or ""
+        if frames == 0 or "no new frames" in error:
+            results[agent] = AgentResult(
+                agent_name=agent,
+                success=False,
+                status_code=result.status_code,
+                error=(
+                    f"camera recorded {frames} frames"
+                    + (f": {error}" if error and error != "No error" else "")
+                ),
+                error_code=NO_FRAMES,
+            )
+    return results

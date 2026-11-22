@@ -37,6 +37,21 @@ from rpi_camera_ensemble.config.camera.picamera2_impl import (
 )
 
 
+def encoder_kwargs(camera_settings) -> dict[str, Any]:
+    """H264 encoder arguments: the frame rate, the encoder params, and the frame rate
+    written into the stream header.
+
+    Without ``enable_sps_framerate`` the Pi hardware encoder assumes 30 fps and spends
+    ``bitrate / 30`` per frame, so at 100 fps the bitrate never limits the stream; its
+    size then follows image noise (up to 3.3x the configured bitrate).
+    """
+    return {
+        "framerate": camera_settings.framerate,
+        "enable_sps_framerate": True,
+        **camera_settings.encoder_params.model_dump(),
+    }
+
+
 class Picamera2Impl(BaseCamera):
     """PiCamera2 backend implementation."""
 
@@ -238,7 +253,6 @@ class Picamera2Impl(BaseCamera):
 
         # main output encoder
         camera_settings = self.config.picamera2
-        framerate = camera_settings.framerate
         use_ttl_encoder = (
             camera_settings.encoder_type == Picamera2VideoEncoder.H264_TTL
             and self.pre_encoder_callback is not None
@@ -252,8 +266,7 @@ class Picamera2Impl(BaseCamera):
                 pre_encode_callback=self.pre_encoder_callback,
                 timestamp_save_path=ttl_out_path,
                 instance_name=self.instance_name,
-                framerate=framerate,
-                **camera_settings.encoder_params.model_dump(),
+                **encoder_kwargs(camera_settings),
             )
 
         elif camera_settings.encoder_type == Picamera2VideoEncoder.H264:
@@ -269,10 +282,7 @@ class Picamera2Impl(BaseCamera):
                     f" - ignoring: {ttl_out_path}"
                 )
 
-            self.encoder = H264Encoder(
-                framerate=framerate,
-                **camera_settings.encoder_params.model_dump(),
-            )
+            self.encoder = H264Encoder(**encoder_kwargs(camera_settings))
 
         else:
             supported = [e.value for e in Picamera2VideoEncoder]

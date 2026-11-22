@@ -36,6 +36,11 @@ camera_config:
       iperiod: 30                 # keyframe every N frames
 ```
 
+The bitrate is a cap at the configured frame rate: the encoder writes the frame rate
+into the stream header (`enable_sps_framerate`), so the Pi hardware encoder budgets
+`bitrate / framerate` per frame. Below the cap the size follows image noise, so a dark
+scene at high gain reaches it first.
+
 ### Exposure and colour controls
 
 Auto-exposure and auto-white-balance are enabled by default.

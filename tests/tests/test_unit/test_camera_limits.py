@@ -200,3 +200,13 @@ def test_rows_since_reads_across_chunks(picamera_modules):
     rows = enc.rows_since(2)
     assert rows[:, 0].tolist() == [2, 3, 4, 5, 6, 7]
     assert len(enc.rows_since(8)) == 0
+
+
+def test_encoder_writes_the_frame_rate_into_the_stream(picamera_modules):
+    # Without it the Pi encoder assumes 30 fps and the bitrate never limits the stream.
+    _, impl = picamera_modules
+    settings = Picamera2Params(framerate=100)
+    kwargs = impl.encoder_kwargs(settings)
+    assert kwargs["enable_sps_framerate"] is True
+    assert kwargs["framerate"] == 100
+    assert kwargs["bitrate"] == settings.encoder_params.bitrate

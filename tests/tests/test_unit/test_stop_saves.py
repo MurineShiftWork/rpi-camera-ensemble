@@ -56,6 +56,9 @@ class FakeCamera:
         self.status = CameraStatus.STOPPED
         return True
 
+    def frame_stats(self):
+        return {}
+
     def cleanup(self):
         self.cleaned = True
 

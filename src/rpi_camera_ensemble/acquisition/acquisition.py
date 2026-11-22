@@ -44,6 +44,9 @@ class Acquisition:
     _ttl_saved: bool = False
     _checkpoint: TimingCheckpoint | None = None
 
+    # Set by stop(): the recording stopped cleanly but got no frame.
+    recorded_no_frames: bool = False
+
     def __init__(
         self,
         session: AcquisitionSession,
@@ -139,7 +142,9 @@ class Acquisition:
 
         Returns:
             True when the camera stopped cleanly, or was initialized and never
-            started (nothing to stop, e.g. init then stop without a preview); False
+            started (nothing to stop, e.g. init then stop without a preview). A
+            recording that got no frame also stops cleanly, and sets
+            `recorded_no_frames` for the caller to report; False
             when it is in ERROR or another state it cannot stop from, or its stop
             failed. The TTL files are saved in every case.
 
@@ -175,6 +180,7 @@ class Acquisition:
             return False
 
         # Stop camera; the TTL files are saved whatever the camera stop does
+        was_recording = self.camera.is_recording
         self._stop_checkpoint()
         try:
             success = self.camera.stop()
@@ -184,6 +190,12 @@ class Acquisition:
         if not success:
             self.logger.error("Acquisition stop failed at camera stop")
             return False
+
+        # A backend without frame statistics reports no count: never claimed empty.
+        frames = self.camera.frame_stats().get("frames")
+        self.recorded_no_frames = was_recording and frames == 0
+        if self.recorded_no_frames:
+            self.logger.error("Recording stopped, but the camera delivered no frame")
 
         dts = round(
             (

@@ -7,6 +7,7 @@ from rpi_camera_ensemble.acquisition.process.models import (
     ACQUISITION_FAILED,
     INSUFFICIENT_STORAGE,
     INVALID_REQUEST,
+    NO_FRAMES,
     UUID_MISMATCH,
     WRONG_STATE,
     CommandReply,
@@ -47,6 +48,7 @@ _STATUS_BY_ERROR_CODE = {
     WRONG_STATE: 409,
     INVALID_REQUEST: 422,
     ACQUISITION_FAILED: 503,
+    NO_FRAMES: 503,
     INSUFFICIENT_STORAGE: 507,
 }
 

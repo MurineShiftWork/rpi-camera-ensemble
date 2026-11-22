@@ -42,6 +42,8 @@ INVALID_REQUEST = "invalid_request"
 ACQUISITION_FAILED = "acquisition_failed"
 # Not enough free storage for the requested recording.
 INSUFFICIENT_STORAGE = "insufficient_storage"
+# The recording stopped with its files saved, but the camera delivered no frame.
+NO_FRAMES = "no_frames"
 
 
 class CommandReply(TypedDict):

@@ -87,7 +87,9 @@ reported as not responding. It also carries:
   `stopping` or `failed`. `failed` means the process died, or did not exit after a
   stop and may still hold the camera; a new init is refused until a reset.
 - `last_session`: UUID, name, start and end of the latest acquisition and its
-  result (`stopped`, `failed`, `died` or `reset`), kept after its process has gone.
+  result (`stopped`, `failed`, `died` or `reset`), kept after its process has gone. A
+  recording whose camera delivered no frame ends `failed` (`no_frames`), its files
+  saved.
 
 The agent stops a recording itself once it has run for
 `settings.max_recording_duration_sec` (default 3 h), on its own clock, and records
@@ -109,6 +111,7 @@ is chosen from that code alone, so rewording an error message never changes it:
 | 409 | `wrong_state`, `uuid_mismatch` | Wrong state (no acquisition, one already running) or `acquisition_uuid` mismatch |
 | 422 | `invalid_request` | Invalid request or acquisition config |
 | 503 | `acquisition_failed` | Camera or hardware failure, or the acquisition process died or is not responding |
+| 503 | `no_frames` | A stop that saved the files of a recording without a single frame |
 | 507 | `insufficient_storage` | Not enough storage for `max_recording_duration_sec` |
 
 A stop whose UUID is not the running acquisition's is refused with 409 before it

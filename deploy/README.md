@@ -138,7 +138,11 @@ After the restart each host checks its agent and fails when:
 - the version the agent runs is not the one the play installed (`/api/v1/agent/info`
   `rce_version`; an agent without that endpoint is checked through the installed package);
 - no camera is detected: the agent info lists no sensor and `rpicam-hello --list-cameras`
-  finds none. `-e verify_camera=false` skips this, e.g. for a Pi without its camera.
+  finds none;
+- the camera is detected but `rpicam-vid` gets no `verify_frames` (30) frames within
+  `verify_frames_timeout_s` (20 s), as with a bad ribbon or sensor.
+
+`-e verify_camera=false` skips both camera checks, e.g. for a Pi without its camera.
 
 It warns, without failing, when the clock is not NTP synchronised
 (`timedatectl show -p NTPSynchronized`) or `vcgencmd get_throttled` is not `0x0`

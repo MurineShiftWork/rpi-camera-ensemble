@@ -14,6 +14,7 @@ from rpi_camera_ensemble.acquisition.process.models import (
     ACQUISITION_FAILED,
     INIT_REQUEST_ID,
     INVALID_REQUEST,
+    NO_FRAMES,
     UUID_MISMATCH,
     WRONG_STATE,
     AcquisitionCommand,
@@ -281,7 +282,9 @@ class AcquisitionProcess(mp.Process):
         # A stop with the right UUID ends the session whatever the camera did: the
         # files are saved and the process exits, freeing the camera for the next init.
         self.stop_signal.set()
-        if success:
+        if success and self.acquisition.recorded_no_frames:
+            self._reply(False, "camera recorded 0 frames", NO_FRAMES)
+        elif success:
             self.logger.info("Recording stopped")
             self._reply(True)
         else:

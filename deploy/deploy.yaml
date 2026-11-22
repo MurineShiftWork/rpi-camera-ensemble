@@ -884,6 +884,32 @@
         - verify_info_cameras | length == 0
         - verify_rpicam.stdout is not search('(?m)^\s*\d+\s*:')
 
+    # A listed camera can still deliver nothing (a bad ribbon or sensor); grab a few
+    # frames into /dev/null. The idle agent does not hold the camera.
+    - name: Record a few frames with rpicam-vid
+      command: >-
+        timeout {{ verify_frames_timeout_s }}
+        rpicam-vid -n -t 0 --frames {{ verify_frames }} -o /dev/null
+      register: verify_frames_run
+      changed_when: false
+      failed_when: false
+      when:
+        - verify_agent | bool
+        - verify_camera | bool
+
+    - name: Fail when the camera delivers no frames
+      fail:
+        msg: >-
+          The camera on {{ inventory_hostname }} is detected but delivered no
+          {{ verify_frames }} frames within {{ verify_frames_timeout_s }} s
+          (rpicam-vid exit {{ verify_frames_run.rc }}:
+          {{ (verify_frames_run.stderr | default('')).splitlines()[-3:] | join(' ') }}).
+          Check the ribbon cable and the sensor, or pass -e verify_camera=false.
+      when:
+        - verify_agent | bool
+        - verify_camera | bool
+        - verify_frames_run.rc | default(0) != 0
+
     - name: Read the NTP sync state
       command: timedatectl show -p NTPSynchronized --value
       register: verify_ntp
@@ -941,7 +967,8 @@
           {{ inventory_hostname }}: rpi-camera-ensemble {{ verify_running_version }}
           {{ '(from /agent/info)' if verify_has_info else '(installed; agent has no /agent/info)' }},
           cameras {{ verify_info_cameras | join(', ') if verify_info_cameras
-          else 'listed by rpicam-hello' if verify_camera | bool else 'not checked' }},
+          else 'listed by rpicam-hello' if verify_camera | bool else 'not checked' }}{{
+          ', frames ok' if verify_camera | bool else '' }},
           NTP {{ verify_ntp.stdout | default('unknown') }},
           {{ verify_throttled.stdout | default('throttled=unknown') }}
       when: verify_agent | bool

@@ -5,9 +5,10 @@ from __future__ import annotations
 import time
 
 import numpy as np
+from conftest import fake_camera_config
 
 from rpi_camera_ensemble.acquisition.process.manager import AcquisitionProcessManager
-from rpi_camera_ensemble.acquisition.process.models import UUID_MISMATCH
+from rpi_camera_ensemble.acquisition.process.models import NO_FRAMES, UUID_MISMATCH
 from rpi_camera_ensemble.config.acquisition import AcquisitionPaths
 
 FPS = 50.0  # the conftest fake camera
@@ -76,6 +77,7 @@ def test_states_through_a_session_and_the_record_after_it(tmp_path, make_request
         states.append(mgr.get_status().agent_state)
         mgr.start_recording()
         states.append(mgr.get_status().agent_state)
+        time.sleep(0.2)  # a few frames, or the stop reports no_frames
         mgr.stop_acquisition_reply(request.session.acquisition_uuid)
         states.append(mgr.get_status().agent_state)
     finally:
@@ -139,3 +141,22 @@ def test_the_agent_stops_a_recording_at_its_max_duration(tmp_path, make_request)
     assert mgr.last_session.result == "max_duration"
     frames = len(np.load(paths.ttl_out)["sensor_ts"])
     assert 0.8 * FPS <= frames <= 3 * FPS
+
+
+def test_a_recording_without_frames_stops_failed_with_its_files(tmp_path, make_request):
+    request = make_request()
+    request.camera_config = fake_camera_config(fps=1)  # first frame after 1 s
+    paths = _paths(tmp_path, request)
+    mgr = AcquisitionProcessManager(instance_name="cam1")
+    try:
+        assert mgr.create_process(request, paths)["success"]
+        assert mgr.start_recording()["success"]
+        reply = mgr.stop_acquisition_reply(request.session.acquisition_uuid)
+    finally:
+        mgr.destroy_process()
+    assert not reply["success"] and reply["error_code"] == NO_FRAMES
+    status = mgr.get_status()
+    assert status.agent_state == "idle"
+    assert status.last_session.result == "failed"
+    assert "0 frames" in status.last_session.error
+    assert len(np.load(paths.ttl_out)["sensor_ts"]) == 0

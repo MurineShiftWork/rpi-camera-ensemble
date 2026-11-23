@@ -902,8 +902,9 @@
         msg: >-
           The camera on {{ inventory_hostname }} is detected but delivered no
           {{ verify_frames }} frames within {{ verify_frames_timeout_s }} s
-          (rpicam-vid exit {{ verify_frames_run.rc }}:
-          {{ (verify_frames_run.stderr | default('')).splitlines()[-3:] | join(' ') }}).
+          ({{ 'timed out' if verify_frames_run.rc == 124
+              else 'rpicam-vid exit ' ~ verify_frames_run.rc ~ ': '
+                   ~ (verify_frames_run.stderr | default('')).splitlines()[-3:] | join(' ') }}).
           Check the ribbon cable and the sensor, or pass -e verify_camera=false.
       when:
         - verify_agent | bool

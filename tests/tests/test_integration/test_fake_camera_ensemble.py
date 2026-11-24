@@ -63,6 +63,7 @@ def agent(tmp_path):
         state={"agent_interface": agent.agent_api_interface, "api_token": None},
     )
     api.start()
+    agent._api_thread = api  # reported in /agent/status, which preflight checks
     _wait_listening(port)
     yield agent
     agent.acquisition_process_mgr.destroy_process()
@@ -139,3 +140,41 @@ def test_reset_over_the_api_ends_the_recording(tmp_path, agent, ensemble_yaml):
         assert status["last_session"]["result"] == "reset"
     finally:
         backend.close()
+
+
+def test_preflight_refuses_a_stale_recording_and_reset_ends_it(
+    tmp_path, agent, ensemble_yaml, make_request
+):
+    # A host process killed mid-session leaves the agent recording
+    iface = agent.agent_api_interface
+    assert iface.acquisition_init(
+        make_request("old_run", max_recording_duration_sec=60)  # CI disk estimate
+    ).success
+    assert iface.acquisition_start_record().success
+
+    backend = RceBackend(output_dir=tmp_path / "host")
+    backend.configure({"config": str(ensemble_yaml)}, [camera.CameraUnitSpec("top")])
+    try:
+        (pre,) = backend.preflight()
+        assert (pre.state, pre.error_code) == (camera.UNIT_FAILED, "agent_busy"), pre
+        assert "'old_run'" in pre.error and "msw cameras reset --setup" in pre.error
+        assert agent.acquisition_process_mgr.is_running  # preflight never resets
+
+        (reset,) = backend.reset()
+        assert (reset.state, reset.ok) == (camera.UNIT_READY, True), reset
+        status = iface.acquisition_status
+        assert status.agent_state == "idle"
+        assert status.last_session.result == "reset"
+        assert status.last_session.acquisition_name == "old_run"
+        (pre,) = backend.preflight()
+        assert pre.state == camera.UNIT_READY, pre
+
+        conductor = backend._conductor
+        loop = conductor._loop
+    finally:
+        backend.close()
+    # the conductor closes its event loop, and a second stop does nothing
+    assert loop.is_closed() and conductor._loop is None
+    conductor.stop()
+    # the stale recording's files were saved
+    assert list((tmp_path / "agent-data" / "sub" / "run").rglob("*ttl_out*"))

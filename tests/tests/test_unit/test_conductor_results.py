@@ -126,6 +126,9 @@ class _StubAgent:
     async def stop(self, acquisition_uuid=None):
         return await self._result("stop")
 
+    async def reset(self):
+        return await self._result("reset")
+
 
 @pytest.fixture
 def conductor(tmp_path):
@@ -150,7 +153,7 @@ def _use(conductor, *agents):
 
 
 @pytest.mark.parametrize(
-    "method", ["start_preview", "start_recording", "stop_acquisition"]
+    "method", ["start_preview", "start_recording", "stop_acquisition", "reset"]
 )
 def test_conductor_command_all_ok(conductor, method):
     _use(conductor, _StubAgent("cam01"), _StubAgent("cam02"))
@@ -162,7 +165,7 @@ def test_conductor_command_all_ok(conductor, method):
 
 
 @pytest.mark.parametrize(
-    "method", ["start_preview", "start_recording", "stop_acquisition"]
+    "method", ["start_preview", "start_recording", "stop_acquisition", "reset"]
 )
 def test_conductor_command_raises_naming_failed_agents(conductor, method):
     _use(
@@ -219,6 +222,19 @@ def test_conductor_stop_does_not_stop_a_stopped_session(conductor):
     assert not conductor.stop_pending
     conductor.stop()
     assert agent.calls == ["init", "stop"]
+
+
+def test_reset_ends_the_session_and_stop_closes_the_loop(conductor):
+    agent = _StubAgent("cam01")
+    _use(conductor, agent)
+    conductor.initialize_acquisition("rce_test", "sess")
+    assert conductor.reset(raise_on_failure=False).ok
+    assert not conductor.stop_pending
+    loop = conductor._loop
+    conductor.stop()
+    assert agent.calls == ["init", "reset"]
+    assert loop.is_closed() and conductor._loop is None
+    conductor.stop()  # idempotent
 
 
 def test_cli_run_stops_once(conductor, monkeypatch, tmp_path):

@@ -140,7 +140,13 @@ one ensemble as one camera group.
   if given, must be that agent's host. Agents not named by a unit are never
   contacted. Without units, every agent is used, named by its description.
 - `preflight` sets up the agents and reads their status: an agent that does not
-  answer is `missing` and is left out of the session.
+  answer is `missing` and is left out of the session. An agent that still holds an
+  acquisition (`agent_state` not `idle`, e.g. left recording by a killed host
+  process) is `failed` with `agent_busy` (`agent_failed` for a dead acquisition
+  process), naming that acquisition's name, UUID and start; preflight does not end it.
+- `reset` ends whatever acquisition each agent holds (`Conductor.reset`, files saved)
+  and reports each camera `ready`, or `failed` if its agent could not reset. msw runs
+  it as `msw cameras reset --setup <setup>`.
 - `start` and `stop` run the conductor commands with `raise_on_failure=False` and
   report each agent's `AgentResult` as that camera's `UnitResult`. A camera that fails
   one step keeps that failure (with `step` and the agent's `error_code`) while the

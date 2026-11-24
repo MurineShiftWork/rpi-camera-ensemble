@@ -69,8 +69,8 @@ To end a session call **`Conductor.stop_acquisition()`**, which sends the sessio
 to every agent as a guard against stale stop requests. A stop right after init (no
 preview or recording) is a success: the acquisition process saves its TTL files and
 exits. `Conductor.stop()` (or `__exit__`) stops the session only if no stop was sent
-for it yet, then cancels background tasks, closes the shared HTTP session, and joins
-the background thread.
+for it yet, then cancels background tasks, closes the shared HTTP session, joins
+the background thread and closes its event loop. A second `stop()` does nothing.
 
 The `start_preview()` method is available between `initialize_acquisition` and
 `start_recording` to let the camera auto-exposure algorithm settle before recording
@@ -98,6 +98,9 @@ the result `max_duration`; the limit holds when the host crashed or lost the net
 `POST /agent/acquisition/reset` (token required) ends any acquisition whatever its
 UUID, sending it a stop first so its files are saved, and returns the agent to
 `idle`. It fails (503) only when the process is still alive after SIGKILL.
+`Conductor.reset()` sends it to every agent; it is the way out when a host process
+was killed mid-session: its agents keep recording (until their own duration limit)
+and refuse the next session's init with 409.
 
 ## Failures
 
@@ -122,8 +125,8 @@ reaches the acquisition, which keeps recording.
 as successful only with a 2xx status and `success: true`, so an older agent that
 answers failures with 200 is still reported as failed.
 
-`initialize_acquisition`, `start_preview`, `start_recording` and `stop_acquisition`
-return an `EnsembleResult`, a dict of `AgentResult` by agent name with `failed`,
+`initialize_acquisition`, `start_preview`, `start_recording`, `stop_acquisition` and
+`reset` return an `EnsembleResult`, a dict of `AgentResult` by agent name with `failed`,
 `succeeded` and `ok`. If any agent failed they raise `EnsembleError`, whose `results`
 and `failed` name every agent's outcome. Pass `raise_on_failure=False` to get the
 results instead and decide whether to continue without the failed agents. The
@@ -176,6 +179,14 @@ frame, and a camera without one is a failed unit (`no_frames`, step `first_frame
 msw's `camera_failure: raise` the run stops before it starts. At the stop, a camera whose
 status just before showed no frames or "no new frames" is reported failed (`no_frames`)
 instead of stopped.
+
+`preflight` also reads each agent's acquisition status and fails a camera whose agent is
+not `idle` (`agent_busy`; `agent_failed` for a dead acquisition process; an older agent
+without `agent_state` counts as busy while `running`). The error names the stale
+acquisition (name, UUID, start) and points to `msw cameras reset --setup <setup>`, which
+calls the backend's `reset()`: `Conductor.reset()`, one `UnitResult` per camera
+(`ready` once idle). Preflight never resets itself: the stale acquisition may belong to
+a session that is still running on this or another host.
 
 When used inside the murineshiftwork ecosystem, the conductor is typically started from
 a central session-control script. The pattern is:

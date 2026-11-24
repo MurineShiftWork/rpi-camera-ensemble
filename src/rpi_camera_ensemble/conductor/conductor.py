@@ -44,11 +44,11 @@ class Conductor:
     the acquisition machine, not on the Raspberry Pis.
 
     The acquisition commands (``initialize_acquisition``, ``start_preview``,
-    ``start_recording``, ``stop_acquisition``) return an ``EnsembleResult`` with one
-    ``AgentResult`` per agent. By default they raise ``EnsembleError`` (carrying those
-    results) when the command failed on any agent; with ``raise_on_failure=False``
-    they return the results and the caller decides whether to go on without the
-    failed agents (``results.failed`` names them).
+    ``start_recording``, ``stop_acquisition``, ``reset``) return an ``EnsembleResult``
+    with one ``AgentResult`` per agent. By default they raise ``EnsembleError``
+    (carrying those results) when the command failed on any agent; with
+    ``raise_on_failure=False`` they return the results and the caller decides
+    whether to go on without the failed agents (``results.failed`` names them).
 
     Use as a context manager to ensure clean shutdown, or call
     ``start()`` / ``stop()`` explicitly.
@@ -331,6 +331,7 @@ class Conductor:
         """Start the background event loop, HTTP session, and monitoring tasks."""
         self._logger.info("Starting background services...")
 
+        self._shutdown_event = asyncio.Event()
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self._run_background_loop, daemon=True)
         self._thread.start()
@@ -386,7 +387,12 @@ class Conductor:
         self._logger.debug(f"Started {len(self._background_tasks)} background tasks")
 
     def stop(self):
-        """Stop all agents, cancel background tasks, and close the HTTP session."""
+        """Stop all agents, cancel background tasks, close the HTTP session and loop.
+
+        Idempotent: a conductor that is not started (or already stopped) does nothing.
+        """
+        if self._loop is None:
+            return
         self._logger.info("Shutting down...")
 
         # Signal shutdown to background tasks
@@ -428,6 +434,17 @@ class Conductor:
 
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=2)
+
+        # A loop that is never closed warns "unclosed event loop" when collected
+        if self._thread is not None and self._thread.is_alive():
+            self._logger.warning("Background loop did not stop; left unclosed")
+        elif not self._loop.is_closed():
+            self._loop.close()
+        self._loop = None
+        self._thread = None
+        self._session = None
+        self._background_tasks = []
+        self._heartbeat_tasks = {}
 
         self._logger.info("Shutdown complete")
 
@@ -653,6 +670,29 @@ class Conductor:
         return self._run_command(
             "stop_acquisition",
             lambda agent: agent.stop(acquisition_uuid=acquisition_uuid),
+            self.config.stop_timeout,
+            raise_on_failure,
+        )
+
+    def reset(self, raise_on_failure: bool = True) -> EnsembleResult:
+        """End any acquisition on every agent, whatever its UUID, and clear ``failed``.
+
+        For an acquisition left by another conductor (a killed host process): each
+        agent stops it first, so its files are saved, and returns to ``idle``. Ends
+        this conductor's own session too, so ``stop()`` sends no stop for it.
+
+        Returns:
+            Per-agent results; an agent fails only when its acquisition process is
+            still alive after SIGKILL, or it could not be reached.
+        """
+        session = self.ensemble_config.session if self.ensemble_config else None
+        self._close_session()
+        self._recording_started_at = None
+        if session is not None:
+            self._stop_sent_for = session.acquisition_uuid
+        return self._run_command(
+            "reset",
+            lambda agent: agent.reset(),
             self.config.stop_timeout,
             raise_on_failure,
         )

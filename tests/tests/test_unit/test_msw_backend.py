@@ -45,8 +45,13 @@ class FakeConductor:
         fail=None,
         frames=None,
         camera_errors=None,
+        busy=None,
     ):
         self.config = config
+        # per-agent acquisition status fields of an acquisition left by another
+        # session; cleared by reset, shared by the conductors of one backend
+        self.busy = busy if busy is not None else {}
+        self.recording = False
         # per-agent frame counts and camera errors the acquisition status reports
         self.frames = frames or {}
         self.camera_errors = camera_errors or {}
@@ -100,7 +105,9 @@ class FakeConductor:
     def acquisition_status(self):
         return {
             name: {
-                "running": True,
+                "running": self.recording,
+                "agent_state": "recording" if self.recording else "idle",
+                **self.busy.get(name, {}),
                 "camera_error": self.camera_errors.get(name, "No error"),
                 "debug_info": {"frames": self.frames.get(name, 100)},
             }
@@ -134,6 +141,7 @@ class FakeConductor:
 
     def start_recording(self, **kw):
         self.calls.append(("record", kw))
+        self.recording = True
         return self._run("record")
 
     @property
@@ -143,7 +151,16 @@ class FakeConductor:
     def stop_acquisition(self, **kw):
         self.calls.append(("stop_acquisition", kw))
         self._stop_sent = True
+        self.recording = False
         return self._run("stop")
+
+    def reset(self, **kw):
+        self.calls.append(("reset", kw))
+        results = self._run("reset")
+        for name, result in results.items():
+            if result.success:
+                self.busy.pop(name, None)
+        return results
 
     def stop(self):
         self.stopped += 1
@@ -328,6 +345,61 @@ def test_preflight_reports_refused_agent(ensemble_yaml):
     stopped = by_name(backend.stop("done"))
     assert stopped["front"].state == "failed"
     assert stopped["side"].state == "stopped"
+
+
+STALE = {
+    "running": True,
+    "agent_state": "recording",
+    "acquisition_uuid": "6f1c0b52-0000-4000-8000-000000000001",
+    "last_session": {
+        "acquisition_uuid": "6f1c0b52-0000-4000-8000-000000000001",
+        "acquisition_name": "old_run",
+        "started": "2026-11-23T10:00:00",
+        "ended": None,
+        "result": None,
+    },
+}
+
+
+def test_preflight_fails_an_agent_left_recording(ensemble_yaml):
+    dead = {**STALE, "running": False, "agent_state": "failed"}
+    dead["last_session"] = {**STALE["last_session"], "result": "died"}
+    old_agent = {"running": True, "agent_state": None}  # an older release
+    backend = make_backend(busy={"cam_a": STALE, "cam_b": dead, "cam_c": old_agent})
+    backend.configure({"config": ensemble_yaml}, [])
+    results = by_name(backend.preflight())
+
+    top = results["top"]
+    assert (top.state, top.error_code) == ("failed", "agent_busy")
+    assert "old_run" in top.error and STALE["acquisition_uuid"] in top.error
+    assert "2026-11-23T10:00:00" in top.error
+    assert "msw cameras reset --setup" in top.error
+    assert top.extra["stale_acquisition_uuid"] == STALE["acquisition_uuid"]
+    side = results["side"]
+    assert (side.state, side.error_code) == ("failed", "agent_failed")
+    assert "died" in side.error and "msw cameras reset" in side.error
+    assert results["front"].error_code == "agent_busy"
+    # preflight never ends the stale acquisition
+    assert not any(c[0] == "reset" for c in FakeConductor.instances[0].calls)
+
+
+def test_reset_ends_every_acquisition(ensemble_yaml):
+    backend = make_backend(
+        busy={"cam_a": STALE, "cam_b": STALE},
+        unreachable={"cam_c"},
+        fail={"reset": {"cam_b"}},
+    )
+    backend.configure({"config": ensemble_yaml}, [])
+    results = by_name(backend.reset())
+    assert (results["top"].state, results["top"].ok) == ("ready", True)
+    assert results["side"].state == "failed"
+    assert results["side"].extra["step"] == "reset"
+    assert results["side"].error == "reset broke"
+    assert results["front"].state == "missing"
+
+    preflight = by_name(backend.preflight())
+    assert preflight["top"].state == "ready"
+    assert preflight["side"].error_code == "agent_busy"
 
 
 def test_partial_start_failure(ensemble_yaml):

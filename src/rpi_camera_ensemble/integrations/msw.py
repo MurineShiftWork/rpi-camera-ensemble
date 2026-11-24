@@ -12,8 +12,14 @@ An agent that does not answer during ``preflight`` is reported ``missing``; one 
 conductor refuses at setup (another API schema version or instance name) is reported
 ``failed`` with the conductor's ``error_code``. Either is left out of the ensemble
 config the conductor uses, so it is never sent a command or written into the session
-YAML. The videos stay on the Pis, so ``files`` is empty and
-``extra`` names the host and the acquisition path under the agent's data root.
+YAML. An agent that answers but still holds an acquisition (a host process killed
+mid-session leaves its agents recording) is reported ``failed`` with
+``agent_busy``, or ``agent_failed`` for a dead acquisition process, naming that
+acquisition; preflight never ends it. ``reset`` does: it ends whatever acquisition
+each agent holds, its files saved (structurally the ``ResettableCameraBackend``
+protocol of ``msw-plugin-api``, not imported, so no newer release is required).
+The videos stay on the Pis, so ``files`` is empty and ``extra`` names the host and
+the acquisition path under the agent's data root.
 
 Requires the ``msw`` extra.
 """
@@ -56,6 +62,11 @@ SETTINGS_KEYS = frozenset({"config", "data_dir", "token"})
 # carry `unreachable`, `incompatible_agent` or `wrong_agent`.
 CONDUCTOR_ERROR = "conductor_error"
 AGENT_UNHEALTHY = "agent_unhealthy"
+# Preflight: the agent still holds an acquisition (initialized, previewing,
+# recording, stopping), or its acquisition process died and needs a reset.
+AGENT_BUSY = "agent_busy"
+AGENT_FAILED = "agent_failed"
+RESET_HINT = "run `msw cameras reset --setup <setup>` to save its files and end it"
 # A camera that recorded no frame (after start, or by the stop), or whose frames had
 # stopped when it was stopped.
 NO_FRAMES = "no_frames"
@@ -346,7 +357,10 @@ class RceBackend:
     # contract
 
     def preflight(self) -> list[UnitResult]:
-        """Set up the agents and read each one's status."""
+        """Set up the agents and read each one's status; only an idle agent is ready.
+
+        An agent still holding an acquisition is failed, never reset here.
+        """
         self._require_configured()
         self._disconnect()
         try:
@@ -356,6 +370,7 @@ class RceBackend:
                 if conductor.agents
                 else {}
             )
+            acquisitions = conductor.acquisition_status() if conductor.agents else {}
         except Exception as e:
             return self._all_failed(e, "preflight")
 
@@ -382,9 +397,83 @@ class RceBackend:
                         AGENT_UNHEALTHY,
                     )
                 )
-            else:
-                results.append(self._result(unit, UNIT_READY))
+                continue
+            results.append(self._idle_result(unit, acquisitions.get(unit.agent)))
         return results
+
+    def _idle_result(self, unit: _Unit, status: Any) -> UnitResult:
+        """Preflight result from an agent's acquisition status: ready only if idle.
+
+        An agent without ``agent_state`` (older release) counts as busy while its
+        acquisition is ``running``.
+        """
+        if not isinstance(status, dict) or "error" in status:
+            error = status.get("error") if isinstance(status, dict) else None
+            return self._result(
+                unit,
+                UNIT_FAILED,
+                f"acquisition status not read: {error or 'no status'}",
+                UNREACHABLE,
+            )
+        state = status.get("agent_state")
+        if state is None:
+            state = "running" if status.get("running") else "idle"
+        if state == "idle":
+            return self._result(unit, UNIT_READY)
+
+        session = status.get("last_session") or {}
+        uuid = session.get("acquisition_uuid") or status.get("acquisition_uuid")
+        stale = (
+            f"acquisition {session.get('acquisition_name') or '?'!r} "
+            f"(uuid {uuid or '?'}, started {session.get('started') or '?'})"
+        )
+        if state == "failed":
+            error = (
+                f"agent {unit.agent} is failed: {stale} ended "
+                f"{session.get('result') or 'abnormally'} and its process needs a "
+                f"reset; {RESET_HINT}"
+            )
+            code = AGENT_FAILED
+        else:
+            error = (
+                f"agent {unit.agent} is {state} with {stale}, left by another "
+                f"session; {RESET_HINT}"
+            )
+            code = AGENT_BUSY
+        more = {"stale_acquisition_uuid": str(uuid)} if uuid else {}
+        return self._result(unit, UNIT_FAILED, error, code, agent_state=state, **more)
+
+    def reset(self) -> list[UnitResult]:
+        """End any acquisition on every agent, whatever its session; files are saved.
+
+        For agents left recording by a killed host process. Each agent stops its
+        acquisition first, so its files are saved, then returns to idle: the unit
+        is ``ready``. Keeps the conductor connected, like ``preflight``.
+        """
+        self._require_configured()
+        self._disconnect()
+        try:
+            conductor = self._connect()
+            results = (
+                conductor.reset(raise_on_failure=False) if conductor.agents else {}
+            )
+        except Exception as e:
+            return self._all_failed(e, "reset")
+
+        out = []
+        for unit in self._units:
+            result = results.get(unit.agent)
+            if unit.excluded:
+                out.append(self._excluded(unit))
+            elif result is None:
+                out.append(
+                    self._result(unit, UNIT_FAILED, "no reset result", CONDUCTOR_ERROR)
+                )
+            elif result.success:
+                out.append(self._result(unit, UNIT_READY))
+            else:
+                out.append(self._failed(unit, "reset", result))
+        return out
 
     def start(self, target: CameraTarget) -> list[UnitResult]:
         """Initialise, preview and record on every reachable agent.

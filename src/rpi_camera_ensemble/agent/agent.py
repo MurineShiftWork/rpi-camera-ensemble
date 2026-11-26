@@ -298,7 +298,9 @@ class Agent:
             if mgr.is_running:
                 acquisition_uuid = mgr.get_acquisition_uuid()
                 if acquisition_uuid is not None:
-                    success, error = mgr.stop_acquisition(acquisition_uuid)
+                    success, error = mgr.stop_acquisition(
+                        acquisition_uuid, reason="shutdown"
+                    )
                     self._logger.info(
                         f"Acquisition stopped on shutdown (success={success}, "
                         f"error={error})"

@@ -63,7 +63,8 @@ class FakeManager:
     def get_acquisition_uuid(self):
         return self.uuid
 
-    def stop_acquisition(self, acquisition_uuid):
+    def stop_acquisition(self, acquisition_uuid, reason="stop"):
+        assert reason == "shutdown"
         self.calls.append(("stop", acquisition_uuid))
         return True, None
 

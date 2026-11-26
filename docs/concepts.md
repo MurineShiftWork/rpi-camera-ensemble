@@ -84,12 +84,18 @@ busy process; `heartbeat_age_s` is that status's age, and one older than 5 s is
 reported as not responding. It also carries:
 
 - `agent_state`: `idle`, `initializing`, `ready`, `previewing`, `recording`,
-  `stopping` or `failed`. `failed` means the process died, or did not exit after a
-  stop and may still hold the camera; a new init is refused until a reset.
-- `last_session`: UUID, name, start and end of the latest acquisition and its
-  result (`stopped`, `failed`, `died` or `reset`), kept after its process has gone. A
-  recording whose camera delivered no frame ends `failed` (`no_frames`), its files
-  saved.
+  `stopping` or `failed`. The agent stores no state of its own: it derives this on
+  each read from whether the acquisition process exists and is alive, the command in
+  flight (init, stop) and the camera phase (`status`) the process publishes in every
+  heartbeat. `failed` means the process died, did not exit after a stop and may
+  still hold the camera, or its camera is in `error` (also mid-recording); a new
+  init is refused until a reset.
+- `last_session`: UUID, name, start and end of the latest acquisition, kept after its
+  process has gone, with `result` (`stopped`, `max_duration`, `failed`, `died` or
+  `reset`), `reason` (what ended it: `stop`, `max_duration`, `reset`, `shutdown`,
+  `init` or `died`) and `saved` (whether the stop that ended it saved the files). A
+  recording whose camera delivered no frame ends `failed` (`no_frames`) with
+  `saved: true`; a reset records in `saved` whether its stop saved anything.
 
 The agent stops a recording itself once it has run for
 `settings.max_recording_duration_sec` (default 3 h), on its own clock, and records

@@ -287,9 +287,13 @@ class AcquisitionDebugInfo(ConfigMixin, BaseModel):
 class AgentState(StrEnum):
     """What the agent's acquisition is doing.
 
-    ``failed``: the acquisition process died, or did not exit after a stop and may
-    still hold the camera; a new init is refused until ``POST
-    /agent/acquisition/reset`` clears it.
+    Derived on each read from the acquisition process (alive or not), the camera
+    phase it publishes in its status (``status``) and the command in flight; see
+    ``AcquisitionProcessManager.state``.
+
+    ``failed``: the acquisition process died, did not exit after a stop and may
+    still hold the camera, or its camera is in ``error``; a new init is refused
+    until ``POST /agent/acquisition/reset`` clears it.
     """
 
     IDLE = "idle"
@@ -301,6 +305,22 @@ class AgentState(StrEnum):
     FAILED = "failed"
 
 
+class SessionResult(StrEnum):
+    """How an acquisition ended (``LastSession.result``)."""
+
+    # Stopped by request, its files saved
+    STOPPED = "stopped"
+    # Stopped by the agent at max_recording_duration_sec, its files saved
+    MAX_DURATION = "max_duration"
+    # Init or stop failed (including a recording without frames, whose files are
+    # saved: see ``LastSession.saved``)
+    FAILED = "failed"
+    # The acquisition process exited by itself
+    DIED = "died"
+    # Ended by ``POST /agent/acquisition/reset``
+    RESET = "reset"
+
+
 class LastSession(BaseModel):
     """The agent's most recent acquisition, kept after its process has gone."""
 
@@ -308,9 +328,13 @@ class LastSession(BaseModel):
     acquisition_name: str | None = None
     started: datetime | None = None
     ended: datetime | None = None
-    # stopped, failed (init or stop failed), died (process exited by itself), reset
-    result: str | None = None
+    result: SessionResult | None = None
     error: str | None = None
+    # Whether the stop that ended it saved the files (also a reset's stop, and a
+    # recording without frames); False while running and when it died or failed
+    saved: bool = False
+    # What ended it: stop, max_duration, reset, shutdown, init or died
+    reason: str | None = None
 
 
 class AcquisitionStatusResponse(ConfigMixin, BaseModel):

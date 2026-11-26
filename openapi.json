@@ -768,7 +768,7 @@
         "type": "object"
       },
       "AgentState": {
-        "description": "What the agent's acquisition is doing.\n\n``failed``: the acquisition process died, or did not exit after a stop and may\nstill hold the camera; a new init is refused until ``POST\n/agent/acquisition/reset`` clears it.",
+        "description": "What the agent's acquisition is doing.\n\nDerived on each read from the acquisition process (alive or not), the camera\nphase it publishes in its status (``status``) and the command in flight; see\n``AcquisitionProcessManager.state``.\n\n``failed``: the acquisition process died, did not exit after a stop and may\nstill hold the camera, or its camera is in ``error``; a new init is refused\nuntil ``POST /agent/acquisition/reset`` clears it.",
         "enum": [
           "idle",
           "initializing",
@@ -965,7 +965,7 @@
             ],
             "title": "Error"
           },
-          "result": {
+          "reason": {
             "anyOf": [
               {
                 "type": "string"
@@ -974,7 +974,22 @@
                 "type": "null"
               }
             ],
-            "title": "Result"
+            "title": "Reason"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "saved": {
+            "default": false,
+            "title": "Saved",
+            "type": "boolean"
           },
           "started": {
             "anyOf": [
@@ -1257,6 +1272,18 @@
           "h264_ttl"
         ],
         "title": "Picamera2VideoEncoder",
+        "type": "string"
+      },
+      "SessionResult": {
+        "description": "How an acquisition ended (``LastSession.result``).",
+        "enum": [
+          "stopped",
+          "max_duration",
+          "failed",
+          "died",
+          "reset"
+        ],
+        "title": "SessionResult",
         "type": "string"
       },
       "TTLLibrary": {

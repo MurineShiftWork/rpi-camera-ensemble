@@ -9,6 +9,7 @@ def create_cli_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
     _add_run_parser(subparsers)
+    _add_selftest_parser(subparsers)
     _add_config_parser(subparsers)
 
     return parser
@@ -48,6 +49,47 @@ def _add_run_parser(subparsers: argparse._SubParsersAction) -> None:
         "--no-preview",
         action="store_true",
         help="Skip preview warmup before recording",
+    )
+    p.add_argument(
+        "--log-level",
+        type=str,
+        default="INFO",
+        choices=["DEBUG", "INFO", "WARNING", "ERROR"],
+    )
+
+
+def _add_selftest_parser(subparsers: argparse._SubParsersAction) -> None:
+    from rpi_camera_ensemble.config.selftest import (
+        SELFTEST_FRAMES_DEFAULT,
+        SELFTEST_FRAMES_MAX,
+        SELFTEST_TIMEOUT_S_DEFAULT,
+        SELFTEST_TIMEOUT_S_MAX,
+    )
+
+    p = subparsers.add_parser(
+        "selftest",
+        help="Check every camera delivers frames, without recording or files",
+    )
+    p.add_argument(
+        "--config", "-c", type=str, required=True, help="Ensemble YAML config file"
+    )
+    p.add_argument(
+        "--frames",
+        type=int,
+        default=SELFTEST_FRAMES_DEFAULT,
+        help=f"Frames each camera must deliver (2 to {SELFTEST_FRAMES_MAX})",
+    )
+    p.add_argument(
+        "--timeout",
+        type=float,
+        default=SELFTEST_TIMEOUT_S_DEFAULT,
+        help=f"Seconds to wait for them (at most {SELFTEST_TIMEOUT_S_MAX:g})",
+    )
+    p.add_argument(
+        "--log-dir",
+        type=str,
+        default=None,
+        help="Conductor log directory (default: ~/rce_log)",
     )
     p.add_argument(
         "--log-level",

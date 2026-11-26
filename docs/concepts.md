@@ -115,6 +115,34 @@ UUID, sending it a stop first so its files are saved, and returns the agent to
 was killed mid-session: its agents keep recording (until their own duration limit)
 and refuse the next session's init with 409.
 
+### Camera selftest
+
+`POST /agent/acquisition/selftest` (token required) checks that the camera delivers
+frames without starting a session. The agent starts an acquisition process in selftest
+mode, the same process and transition lock as a session: it opens the camera with the
+`camera_config` of the request (TTL pins forced off), takes `frames` frames (2 to 200,
+default 10) from the running camera within `timeout_s` (at most 10 s, default 3 s),
+releases the camera and exits. No encoder runs and the TTL callback is never set, so
+nothing is written under the data root and no pulse reaches the sync line while other
+devices may be recording.
+
+The burst fails when fewer frames arrive (`no_frames`), a frame has no sensor
+timestamp, the timestamps do not increase, a frame buffer is empty, or the measured
+rate is below half the configured frame rate (`acquisition_failed`); any exception,
+also from the process or its manager, is a failed result, never a pass. A pass replies
+200, a failure 503, both with the result (`frames`, `fps_measured`, `fps_expected`,
+`frame_bytes_min`, `reason`). The result is kept as `last_selftest` in the acquisition
+status; `last_session` is left as it was. While any acquisition process exists (a
+session, or a failed one awaiting a reset) the selftest is refused with 409
+(`wrong_state`) and records nothing.
+
+Agents that serve it list `acquisition_selftest` in `capabilities.features` of
+`/agent/info`. `Conductor.selftest()` runs it on every set-up agent concurrently, each
+with its ensemble camera config, and returns an `EnsembleResult` whose
+`body["selftest"]` holds each result; an agent without the feature fails with
+`selftest_unsupported` without a request. `rce-conductor selftest --config
+ensemble.yaml` prints one line per agent and exits 1 if any failed.
+
 ## Failures
 
 The agent answers a failed acquisition command with a non-2xx status and the same body
@@ -139,7 +167,7 @@ as successful only with a 2xx status and `success: true`, so an older agent that
 answers failures with 200 is still reported as failed.
 
 `initialize_acquisition`, `start_preview`, `start_recording`, `stop_acquisition` and
-`reset` return an `EnsembleResult`, a dict of `AgentResult` by agent name with `failed`,
+`reset` (and `selftest`) return an `EnsembleResult`, a dict of `AgentResult` by agent name with `failed`,
 `succeeded` and `ok`. If any agent failed they raise `EnsembleError`, whose `results`
 and `failed` name every agent's outcome. Pass `raise_on_failure=False` to get the
 results instead and decide whether to continue without the failed agents. The
@@ -205,7 +233,11 @@ Before that, `preflight` fails a camera whose agent lists no sensor in its
 `/agent/info` `capabilities.camera_models` (`no_camera`, step `camera_models`). The
 agent reads the sensors from the kernel's camera devices at its start, without opening
 the camera, so a disconnected or undetected sensor shows before any session at no cost.
-Cameras on the `fake` backend have no sensor and skip this check.
+Cameras on the `fake` backend have no sensor and skip this check. Last, every camera
+still `ready` whose agent lists `acquisition_selftest` runs the camera selftest
+(`Conductor.selftest()`), and a camera that does not pass is failed at step `selftest`
+with the agent's `error_code`; one whose selftest could not be run at all is failed
+with `conductor_error`. Older agents without the feature get only the checks above.
 
 When used inside the murineshiftwork ecosystem, the conductor is typically started from
 a central session-control script. The pattern is:

@@ -19,21 +19,29 @@ from rpi_camera_ensemble.acquisition.process.models import (
     WRONG_STATE,
     AcquisitionCommand,
 )
+from rpi_camera_ensemble.acquisition.selftest import run_selftest
 from rpi_camera_ensemble.config.acquisition import (
     AcquisitionPaths,
     AgentAcquisitionRequest,
 )
+from rpi_camera_ensemble.config.selftest import AgentSelftestRequest
 
 # Seconds between status snapshots the process publishes for the agent.
 HEARTBEAT_S = 0.5
 
 
 class AcquisitionProcess(mp.Process):
-    """mp.Process for managing camera acquisition."""
+    """mp.Process for managing camera acquisition.
+
+    With a ``selftest`` request instead of an acquisition request and paths, the
+    process runs the camera selftest in place of the acquisition: it replies with
+    the result to the init request and exits, and serves no command.
+    """
 
     instance_name: str
-    acquisition_request: AgentAcquisitionRequest
-    acquisition_paths: AcquisitionPaths
+    acquisition_request: AgentAcquisitionRequest | None
+    acquisition_paths: AcquisitionPaths | None
+    selftest: AgentSelftestRequest | None
 
     stop_signal: mp.synchronize.Event
     command_queue: mp.Queue
@@ -52,14 +60,15 @@ class AcquisitionProcess(mp.Process):
     def __init__(
         self,
         instance_name: str,
-        acquisition_request: AgentAcquisitionRequest,
-        acquisition_paths: AcquisitionPaths,
+        acquisition_request: AgentAcquisitionRequest | None,
+        acquisition_paths: AcquisitionPaths | None,
         # Queues
         command_queue: mp.Queue,
         response_queue: mp.Queue,
         log_queue: mp.Queue,
         log_level: int | str = "DEBUG",
         status_queue: "mp.Queue | None" = None,
+        selftest: AgentSelftestRequest | None = None,
     ):
         super().__init__()
         # Per instance: one Event on the class would stay set after the first stop and
@@ -67,8 +76,9 @@ class AcquisitionProcess(mp.Process):
         self.stop_signal = mp.Event()
         # Inputs
         self.instance_name: str = instance_name
-        self.acquisition_request: AgentAcquisitionRequest = acquisition_request
-        self.acquisition_paths: AcquisitionPaths = acquisition_paths
+        self.acquisition_request = acquisition_request
+        self.acquisition_paths = acquisition_paths
+        self.selftest = selftest
         # Queues
         self.command_queue = command_queue
         self.response_queue = response_queue
@@ -106,8 +116,13 @@ class AcquisitionProcess(mp.Process):
         self.logger.info("Setup commands")
 
     def on_start(self) -> None:
-        """Initialize acquisition when process starts."""
+        """Initialize acquisition when process starts (or run the selftest)."""
+        if self.selftest is not None:
+            self._run_selftest(self.selftest)
+            return
         try:
+            assert self.acquisition_request is not None
+            assert self.acquisition_paths is not None
             self.acquisition = Acquisition(
                 session=self.acquisition_request.session,
                 settings=self.acquisition_request.settings,
@@ -124,6 +139,21 @@ class AcquisitionProcess(mp.Process):
                 False, f"Failed to initialize acquisition: {e}", ACQUISITION_FAILED
             )
             self.stop_signal.set()  # nothing to serve without an acquisition
+
+    def _run_selftest(self, request: AgentSelftestRequest) -> None:
+        """Run the selftest, reply with its result and end the process."""
+        result = run_selftest(request, instance_name=self.instance_name)
+        self.logger.info(
+            f"Selftest {'passed' if result.ok else 'failed'}: {result.frames} frames"
+            + (f", {result.reason}" if result.reason else "")
+        )
+        self._reply(
+            result.ok,
+            result.reason,
+            result.error_code,
+            selftest=result.model_dump(mode="json"),
+        )
+        self.stop_signal.set()
 
     def on_shutdown(self) -> None:
         """Cleanup acquisition on process shutdown."""
@@ -195,10 +225,15 @@ class AcquisitionProcess(mp.Process):
 
     # Command handlers
     def _reply(
-        self, success: bool, error: str | None = None, error_code: str | None = None
+        self,
+        success: bool,
+        error: str | None = None,
+        error_code: str | None = None,
+        **extra: Any,
     ) -> None:
         """Answer the manager's pending request (init or a command)."""
         reply: dict[str, Any] = {
+            **extra,
             "success": success,
             "error": error,
             "request_id": self._request_id,

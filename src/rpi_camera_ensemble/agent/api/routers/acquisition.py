@@ -29,6 +29,10 @@ from rpi_camera_ensemble.config.api_models import (
     AcquisitionStartRecordResponse,
     AcquisitionStopResponse,
 )
+from rpi_camera_ensemble.config.selftest import (
+    AgentSelftestRequest,
+    AgentSelftestResponse,
+)
 
 
 def get_agent_interface(request: Request) -> AgentAPIInterface:
@@ -225,3 +229,23 @@ def reset_acquisition(
     """Admin: end any acquisition whatever its UUID (its files are saved) and clear
     the ``failed`` state, so the agent takes a new init."""
     return _run_command(agent.acquisition_reset)
+
+
+@agent_acquisition_router.post(
+    "/selftest",
+    response_model=AgentSelftestResponse,
+    responses=_FAILURE_RESPONSES,
+    dependencies=[Depends(require_token)],
+)
+def selftest(
+    selftest_request: AgentSelftestRequest | None = None,
+    agent: AgentAPIInterface = Depends(get_agent_interface),
+):
+    """Open the camera, check a short burst of frames, and close it.
+
+    Writes no file, emits no TTL pulse and leaves ``last_session`` as it is; the
+    result is kept as ``last_selftest`` in the acquisition status. Refused (409)
+    while an acquisition process exists. A failed selftest replies 503 with its
+    result. Listed as ``acquisition_selftest`` in the agent's capabilities.
+    """
+    return _run_command(lambda: agent.acquisition_selftest(selftest_request))

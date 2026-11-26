@@ -12,6 +12,17 @@ INCOMPATIBLE_AGENT = "incompatible_agent"
 WRONG_AGENT = "wrong_agent"
 # The agent requires an API token the conductor does not have or got wrong.
 UNAUTHORIZED = "unauthorized"
+# The agent does not list the selftest in its capabilities (older release).
+SELFTEST_UNSUPPORTED = "selftest_unsupported"
+
+
+def agent_features(info: dict[str, Any] | None) -> list[str]:
+    """``capabilities.features`` of an agent's ``/agent/info`` reply, [] if absent."""
+    capabilities = (info or {}).get("capabilities")
+    if not isinstance(capabilities, dict):
+        return []
+    features = capabilities.get("features")
+    return [str(f) for f in features] if isinstance(features, list) else []
 
 
 class AgentConnection(BaseModel):

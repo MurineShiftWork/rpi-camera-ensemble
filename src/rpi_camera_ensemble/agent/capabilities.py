@@ -11,6 +11,10 @@ import re
 from pathlib import Path
 
 from rpi_camera_ensemble.config.api_models import AgentCapabilities
+from rpi_camera_ensemble.config.selftest import SELFTEST_FEATURE
+
+# Optional API verbs this release serves (``AgentCapabilities.features``)
+AGENT_FEATURES = (SELFTEST_FEATURE,)
 
 GPIO_LIBRARIES = ("lgpio", "pigpio")
 
@@ -45,9 +49,11 @@ def _board_model(proc: Path) -> str | None:
 def detect_capabilities(
     sysfs: Path = Path("/sys"), proc: Path = Path("/proc")
 ) -> AgentCapabilities:
-    """GPIO libraries, camera sensors and board model of this machine."""
+    """GPIO libraries, camera sensors and board model of this machine, and the
+    optional verbs of this release."""
     return AgentCapabilities(
         gpio_libraries=_gpio_libraries(),
         camera_models=_camera_models(sysfs),
         board_model=_board_model(proc),
+        features=list(AGENT_FEATURES),
     )

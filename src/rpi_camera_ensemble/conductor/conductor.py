@@ -13,6 +13,7 @@ from rpi_camera_ensemble import API_SCHEMA_VERSION, __version__, naming
 from rpi_camera_ensemble.conductor.agent_client import AgentClient
 from rpi_camera_ensemble.conductor.models import (
     INCOMPATIBLE_AGENT,
+    SELFTEST_UNSUPPORTED,
     UNAUTHORIZED,
     UNREACHABLE,
     WRONG_AGENT,
@@ -21,9 +22,16 @@ from rpi_camera_ensemble.conductor.models import (
     AgentStatusResponse,
     EnsembleError,
     EnsembleResult,
+    agent_features,
 )
 from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
 from rpi_camera_ensemble.config.conductor import ConductorConfig
+from rpi_camera_ensemble.config.selftest import (
+    SELFTEST_FEATURE,
+    SELFTEST_FRAMES_DEFAULT,
+    SELFTEST_TIMEOUT_S_DEFAULT,
+    AgentSelftestRequest,
+)
 from rpi_camera_ensemble.config.token import API_TOKEN_ENV, resolve_api_token
 from rpi_camera_ensemble.utils.log import setup_logging_to_files
 
@@ -501,16 +509,22 @@ class Conductor:
         call: Callable[[AgentClient], Awaitable[AgentResult]],
         timeout: float,
         raise_on_failure: bool,
+        agents: list[str] | None = None,
     ) -> EnsembleResult:
-        """Run one acquisition command on every agent concurrently.
+        """Run one acquisition command on every agent (or on ``agents``) concurrently.
 
         An exception from an agent's call becomes a failed ``AgentResult`` for that
         agent, so every agent always has a result.
         """
+        targets = {
+            name: agent
+            for name, agent in self.agents.items()
+            if agents is None or name in agents
+        }
 
         async def gather() -> list[Any]:
             return await asyncio.gather(
-                *(call(agent) for agent in self.agents.values()),
+                *(call(agent) for agent in targets.values()),
                 return_exceptions=True,
             )
 
@@ -519,7 +533,7 @@ class Conductor:
         raw = future.result(timeout=timeout + _FAN_OUT_MARGIN_S)
 
         results = EnsembleResult()
-        for name, result in zip(self.agents, raw, strict=True):
+        for name, result in zip(targets, raw, strict=True):
             if isinstance(result, AgentResult):
                 results[name] = result
             else:
@@ -696,6 +710,64 @@ class Conductor:
             self.config.stop_timeout,
             raise_on_failure,
         )
+
+    def selftest(
+        self,
+        frames: int = SELFTEST_FRAMES_DEFAULT,
+        timeout_s: float = SELFTEST_TIMEOUT_S_DEFAULT,
+        agents: list[str] | None = None,
+        raise_on_failure: bool = True,
+    ) -> EnsembleResult:
+        """Run the camera selftest on every set-up agent (or on ``agents``).
+
+        Each agent opens its camera with its ensemble camera config, checks
+        ``frames`` frames within ``timeout_s``, and closes it: no file, no TTL
+        pulse, no session. ``result.body["selftest"]`` holds each agent's result
+        (frames, measured fps, reason). An agent that does not list the selftest in
+        its capabilities fails with ``selftest_unsupported`` without a request; one
+        that holds an acquisition refuses it (409, ``wrong_state``).
+        """
+        if not self.ensemble_config:
+            raise ValueError("No ensemble config loaded")
+        # Out-of-range values fail here, before any agent is contacted
+        AgentSelftestRequest(frames=frames, timeout_s=timeout_s)
+        names = [n for n in self.agents if agents is None or n in agents]
+        supported = [
+            n
+            for n in names
+            if SELFTEST_FEATURE in agent_features(self.agents[n].connection.info)
+        ]
+        ensemble_agents = self.ensemble_config.agents
+        timeout = self.config.init_timeout + timeout_s
+
+        async def selftest_agent(agent: AgentClient) -> AgentResult:
+            camera_config = ensemble_agents[agent.connection.name].camera_config
+            request = {
+                "camera_config": camera_config.model_dump(mode="json"),
+                "frames": frames,
+                "timeout_s": timeout_s,
+            }
+            return await agent.selftest(request, timeout=timeout)
+
+        results = (
+            self._run_command(
+                "selftest", selftest_agent, timeout, False, agents=supported
+            )
+            if supported
+            else EnsembleResult()
+        )
+        for name in names:
+            if name not in supported:
+                results[name] = AgentResult(
+                    agent_name=name,
+                    success=False,
+                    error=f"agent {name} has no camera selftest (older release)",
+                    error_code=SELFTEST_UNSUPPORTED,
+                )
+        results = EnsembleResult((name, results[name]) for name in names)
+        if results.failed and raise_on_failure:
+            raise EnsembleError("selftest", results)
+        return results
 
     # Monitoring
 

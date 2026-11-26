@@ -47,10 +47,15 @@ class FakeConductor:
         camera_errors=None,
         busy=None,
         camera_models=None,
+        features=None,
+        selftest_raises=False,
     ):
         self.config = config
         # per-agent camera models /agent/info reports; default one sensor each
         self.camera_models = camera_models or {}
+        # per-agent capabilities.features; default none (an older agent)
+        self.features = features or {}
+        self.selftest_raises = selftest_raises
         # per-agent acquisition status fields of an acquisition left by another
         # session; cleared by reset, shared by the conductors of one backend
         self.busy = busy if busy is not None else {}
@@ -92,7 +97,12 @@ class FakeConductor:
             else:
                 self.agents.setdefault(name, object())
                 models = self.camera_models.get(name, ["imx219"])
-                info = {"capabilities": {"camera_models": models}}
+                info = {
+                    "capabilities": {
+                        "camera_models": models,
+                        "features": self.features.get(name, []),
+                    }
+                }
                 if models is None:
                     info = {}
                 results[name] = AgentResult(agent_name=name, success=True, body=info)
@@ -160,6 +170,18 @@ class FakeConductor:
         self._stop_sent = True
         self.recording = False
         return self._run("stop")
+
+    def selftest(self, agents=None, **kw):
+        self.calls.append(("selftest", list(agents or []), kw))
+        if self.selftest_raises:
+            raise RuntimeError("event loop gone")
+        results = self._run("selftest")
+        for result in results.values():
+            result.body = {
+                **(result.body or {}),
+                "selftest": {"ok": result.success, "frames": 10, "fps_measured": 50.0},
+            }
+        return EnsembleResult((n, results[n]) for n in agents or [] if n in results)
 
     def reset(self, **kw):
         self.calls.append(("reset", kw))
@@ -570,3 +592,61 @@ def test_preflight_skips_the_camera_model_check_for_the_fake_backend(tmp_path):
     backend.configure({"config": str(path)}, [])
     (result,) = backend.preflight()
     assert result.state == "ready", result
+
+
+SELFTEST = ["acquisition_selftest"]
+
+
+def test_preflight_runs_the_selftest_where_the_agent_offers_it(ensemble_yaml):
+    backend = make_backend(
+        features={"cam_a": SELFTEST, "cam_b": SELFTEST},
+        fail={"selftest": {"cam_b"}},
+    )
+    backend.configure({"config": ensemble_yaml}, [])
+    results = by_name(backend.preflight())
+
+    top = results["top"]
+    assert top.state == "ready" and top.ok
+    assert top.extra["selftest_frames"] == 10 and top.extra["selftest_fps"] == 50.0
+    side = results["side"]
+    assert (side.state, side.ok) == ("failed", False)
+    assert side.extra["step"] == "selftest" and "selftest broke" in side.error
+    # an older agent without the verb keeps today's checks
+    front = results["front"]
+    assert front.state == "ready" and "selftest_frames" not in front.extra
+    (call,) = [c for c in FakeConductor.instances[-1].calls if c[0] == "selftest"]
+    assert call[1] == ["cam_a", "cam_b"]
+
+
+def test_preflight_selftests_only_ready_agents(ensemble_yaml):
+    backend = make_backend(
+        features={name: SELFTEST for name in AGENTS},
+        busy={"cam_a": {"agent_state": "recording", "running": True}},
+        camera_models={"cam_b": []},
+    )
+    backend.configure({"config": ensemble_yaml}, [])
+    results = by_name(backend.preflight())
+
+    assert results["top"].error_code == "agent_busy"
+    assert results["side"].error_code == "no_camera"
+    assert results["front"].state == "ready"
+    (call,) = [c for c in FakeConductor.instances[-1].calls if c[0] == "selftest"]
+    assert call[1] == ["cam_c"]
+
+
+def test_preflight_without_any_selftest_agent_sends_none(ensemble_yaml):
+    backend = make_backend()
+    backend.configure({"config": ensemble_yaml}, [])
+    assert all(r.state == "ready" for r in backend.preflight())
+    assert not [c for c in FakeConductor.instances[-1].calls if c[0] == "selftest"]
+
+
+def test_a_selftest_that_raises_fails_its_units(ensemble_yaml):
+    backend = make_backend(features={"cam_a": SELFTEST}, selftest_raises=True)
+    backend.configure({"config": ensemble_yaml}, [])
+    results = by_name(backend.preflight())
+
+    top = results["top"]
+    assert (top.state, top.error_code) == ("failed", "conductor_error")
+    assert top.extra["step"] == "selftest" and "event loop gone" in top.error
+    assert results["side"].state == "ready"

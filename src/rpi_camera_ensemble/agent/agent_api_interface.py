@@ -28,6 +28,10 @@ from rpi_camera_ensemble.config.api_models import (
     AgentInfoResponse,
     AgentStatusResponse,
 )
+from rpi_camera_ensemble.config.selftest import (
+    AgentSelftestRequest,
+    AgentSelftestResponse,
+)
 
 if TYPE_CHECKING:
     from rpi_camera_ensemble.agent.agent import Agent
@@ -38,6 +42,7 @@ AcquisitionResponse = (
     | AcquisitionStartRecordResponse
     | AcquisitionStopResponse
     | AcquisitionResetResponse
+    | AgentSelftestResponse
 )
 
 # HTTP status for each `error_code` of a failed command. 409: the request does not
@@ -200,6 +205,31 @@ class AgentAPIInterface:
         """End any acquisition whatever its UUID, saving its files, and clear failed."""
         reply = self.agent.acquisition_process_mgr.reset()
         return _checked(AcquisitionResetResponse, reply)
+
+    def acquisition_selftest(
+        self, request: AgentSelftestRequest | None = None
+    ) -> AgentSelftestResponse:
+        """Open the camera, check a short burst of frames and close it.
+
+        Writes no file and leaves TTL out off; the result is kept as
+        ``last_selftest`` and ``last_session`` is unchanged. Refused (409) while an
+        acquisition process exists; a failed selftest replies with its result and
+        the status of its ``error_code``.
+        """
+        reply, result = self.agent.acquisition_process_mgr.selftest(
+            request or AgentSelftestRequest()
+        )
+        response = AgentSelftestResponse(
+            success=reply["success"],
+            error=reply["error"],
+            error_code=reply["error_code"],
+            selftest=result,
+        )
+        if reply["success"]:
+            return response
+        raise AcquisitionRequestError(
+            failure_status_code(reply["error_code"]), response
+        )
 
     def acquisition_stop(self, acquisition_uuid: str | UUID) -> AcquisitionStopResponse:
         """Stop recording and acquisition process.

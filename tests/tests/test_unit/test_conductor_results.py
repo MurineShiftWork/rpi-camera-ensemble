@@ -268,3 +268,112 @@ def test_cli_run_stops_once(conductor, monkeypatch, tmp_path):
     )
     assert entrypoint._run(args) == 0
     assert agent.calls == ["init", "preview", "record", "stop"]
+
+
+# ---------------------------------------------------------------------------
+# Selftest across agents
+
+
+class _SelftestAgent(_StubAgent):
+    def __init__(
+        self, name, success=True, raises=False, features=("acquisition_selftest",)
+    ):
+        super().__init__(name, success=success, raises=raises)
+        self.connection.info = {"capabilities": {"features": list(features)}}
+        self.requests: list[dict] = []
+
+    async def selftest(self, selftest_request, timeout):
+        self.requests.append(selftest_request)
+        result = await self._result("selftest")
+        result.body = {
+            "success": self.success,
+            "selftest": {"ok": self.success, "frames": 5, "frames_requested": 5},
+        }
+        return result
+
+
+def test_selftest_aggregates_per_agent_results(conductor):
+    ok, broken, old = (
+        _SelftestAgent("cam01"),
+        _SelftestAgent("cam02", success=False),
+        _SelftestAgent("cam03", features=()),
+    )
+    _use(conductor, ok, broken, old)
+
+    results = conductor.selftest(frames=5, timeout_s=1.0, raise_on_failure=False)
+
+    assert list(results) == ["cam01", "cam02", "cam03"]
+    assert results.succeeded == ["cam01"]
+    assert results["cam02"].error == "no camera"
+    assert results["cam03"].error_code == "selftest_unsupported"
+    assert old.calls == []  # never sent to an agent without the verb
+    request = ok.requests[0]
+    assert request["frames"] == 5 and request["timeout_s"] == 1.0
+    assert request["camera_config"]["backend"] == "picamera2"
+
+    with pytest.raises(EnsembleError) as excinfo:
+        conductor.selftest()
+    assert excinfo.value.failed == ["cam02", "cam03"]
+
+
+def test_selftest_on_a_subset_and_an_exception_fails_that_agent(conductor):
+    ok, raising = _SelftestAgent("cam01"), _SelftestAgent("cam02", raises=True)
+    _use(conductor, ok, raising, _SelftestAgent("cam03"))
+
+    results = conductor.selftest(agents=["cam01", "cam02"], raise_on_failure=False)
+
+    assert list(results) == ["cam01", "cam02"]
+    assert results["cam01"].success
+    assert "TimeoutError" in results["cam02"].error
+
+
+def test_selftest_rejects_out_of_range_values_before_any_request(conductor):
+    agent = _SelftestAgent("cam01")
+    _use(conductor, agent)
+    with pytest.raises(ValueError):
+        conductor.selftest(frames=1)
+    assert agent.calls == []
+
+
+def test_client_selftest_reads_the_result():
+    body = {"success": False, "error_code": "no_frames", "selftest": {"ok": False}}
+    result = asyncio.run(
+        _call_fake_agent(503, body, "selftest", selftest_request={}, timeout=5.0)
+    )
+    assert not result.success
+    assert result.error_code == "no_frames"
+    assert result.body["selftest"] == {"ok": False}
+
+
+def test_cli_selftest_reports_each_agent(conductor, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    import rpi_camera_ensemble.cli.conductor.entrypoint as entrypoint
+    import rpi_camera_ensemble.config.acquisition as acquisition_config
+
+    agents = [_SelftestAgent("cam01"), _SelftestAgent("cam02", success=False)]
+
+    def setup_agents(raise_on_failure=True):
+        _use(conductor, *agents)
+        from rpi_camera_ensemble.conductor.models import EnsembleResult
+
+        return EnsembleResult(
+            (a.connection.name, AgentResult(agent_name=a.connection.name, success=True))
+            for a in agents
+        )
+
+    monkeypatch.setattr(conductor, "setup_agents", setup_agents)
+    monkeypatch.setattr(conductor, "start", lambda: None)
+    monkeypatch.setattr(entrypoint, "Conductor", lambda **kwargs: conductor)
+    monkeypatch.setattr(
+        acquisition_config.EnsembleAcquisitionConfig,
+        "from_yaml",
+        classmethod(lambda cls, path: conductor.ensemble_config),
+    )
+    args = SimpleNamespace(
+        config="ensemble.yaml", log_dir=None, log_level="info", frames=5, timeout=1.0
+    )
+    assert entrypoint._selftest(args) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "cam01: ok (5/5 frames)"
+    assert out[1].startswith("cam02: FAILED") and "no camera" in out[1]

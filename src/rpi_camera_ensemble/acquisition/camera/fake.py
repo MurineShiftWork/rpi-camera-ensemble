@@ -47,6 +47,10 @@ class FakeCamera(BaseCamera):
         self._max_gap_ns = 0
         self._gaps = 0
         self._missed = 0
+        # Frames collected by capture_frames, and the count it waits for
+        self._samples: list[tuple[int | None, int | None]] = []
+        self._sample_count = 0
+        self._sampled = threading.Event()
         super().__init__(config=config, **kwargs)
 
     # BaseCamera
@@ -55,6 +59,9 @@ class FakeCamera(BaseCamera):
         params = self.config.get_camera_params()
         self.framerate = float(params.framerate)
         self.period_ns = int(1e9 / self.framerate)
+        width, height = params.resolution
+        # Bytes of one frame of the main stream, as a 32-bit RGB buffer
+        self.frame_bytes = int(width) * int(height) * 4
 
     def _start_preview_impl(self) -> bool:
         if self._thread is None:
@@ -106,6 +113,28 @@ class FakeCamera(BaseCamera):
                 "frames_missed": self._missed,
             }
 
+    def capture_frames(
+        self, count: int, timeout_s: float
+    ) -> list[tuple[int | None, int | None]]:
+        with self._lock:
+            self._samples = []
+            self._sample_count = count
+            self._sampled.clear()
+        started_ticks = self._thread is None
+        self._start_preview_impl()
+        try:
+            self._sampled.wait(timeout_s)
+        finally:
+            with self._lock:
+                self._sample_count = 0
+                samples = list(self._samples)
+            if started_ticks:
+                self._stop_ticks.set()
+                if self._thread is not None:
+                    self._thread.join(timeout=2)
+                    self._thread = None
+        return samples[:count]
+
     def timestamp_rows(self, start: int) -> Any:
         with self._lock:
             rows = self._rows[start:]
@@ -131,6 +160,10 @@ class FakeCamera(BaseCamera):
                     self._gaps += 1
                     self._missed += round(gap / self.period_ns) - 1
             self._last_ns = now_ns
+            if len(self._samples) < self._sample_count:
+                self._samples.append((now_ns, self.frame_bytes))
+                if len(self._samples) >= self._sample_count:
+                    self._sampled.set()
             if not self._recording:
                 return
             self._rows.append((now_ns, now_ns))

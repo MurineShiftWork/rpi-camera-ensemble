@@ -94,6 +94,58 @@ def _run(args) -> int:
     return 1 if failed else 0
 
 
+def _selftest_line(name: str, result) -> str:
+    """One report line for an agent's selftest result."""
+    selftest = (result.body or {}).get("selftest") or {}
+    frames = selftest.get("frames")
+    fps = selftest.get("fps_measured")
+    detail = []
+    if frames is not None:
+        detail.append(f"{frames}/{selftest.get('frames_requested')} frames")
+    if fps is not None:
+        detail.append(f"{fps:g} fps")
+    if result.success:
+        return f"{name}: ok ({', '.join(detail)})"
+    code = f" [{result.error_code}]" if result.error_code else ""
+    more = f" ({', '.join(detail)})" if detail else ""
+    return f"{name}: FAILED{code} {result.error or 'failed'}{more}"
+
+
+def _selftest(args) -> int:
+    """Selftest every agent's camera; returns 1 if any agent failed or was left out."""
+    from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
+
+    ensemble_cfg = EnsembleAcquisitionConfig.from_yaml(path=args.config)
+    kwargs = {"log_level": args.log_level.upper()}
+    if args.log_dir is not None:
+        kwargs["log_dir"] = Path(args.log_dir)
+    conductor = Conductor(
+        config=ConductorConfig(**kwargs), ensemble_config=ensemble_cfg
+    )
+
+    lines = []
+    try:
+        conductor.start()
+        setup = conductor.setup_agents(raise_on_failure=False)
+        for name in setup.failed:
+            result = setup[name]
+            lines.append(f"{name}: FAILED [{result.error_code}] {result.error}")
+        results = (
+            conductor.selftest(
+                frames=args.frames, timeout_s=args.timeout, raise_on_failure=False
+            )
+            if conductor.agents
+            else {}
+        )
+        lines.extend(_selftest_line(name, r) for name, r in results.items())
+        failed = bool(setup.failed) or any(not r.success for r in results.values())
+    finally:
+        conductor.stop()
+    for line in lines:
+        print(line)
+    return 1 if failed else 0
+
+
 def _config(args) -> None:
     from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
 
@@ -122,6 +174,8 @@ def rce_conductor_cli() -> None:
 
     if args.command == "run":
         sys.exit(_run(args))
+    elif args.command == "selftest":
+        sys.exit(_selftest(args))
     elif args.command == "config":
         _config(args)
     else:

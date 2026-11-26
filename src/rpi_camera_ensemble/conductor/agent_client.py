@@ -227,6 +227,20 @@ class AgentClient:
             f"{self.base_url}/agent/acquisition/reset", self._stop_timeout
         )
 
+    async def selftest(
+        self, selftest_request: dict[str, Any], timeout: float
+    ) -> AgentResult:
+        """Run the agent's camera selftest; ``body["selftest"]`` holds its result.
+
+        ``timeout`` covers the camera open, the burst and the release; the agent
+        refuses (409) while it holds an acquisition.
+        """
+        return await self._command(
+            f"{self.base_url}/agent/acquisition/selftest",
+            aiohttp.ClientTimeout(total=timeout),
+            json=selftest_request,
+        )
+
     async def stop(self, acquisition_uuid: UUID | str | None = None) -> AgentResult:
         """Stop recording and preview and end the acquisition process.
 

@@ -339,6 +339,34 @@ class Picamera2Impl(BaseCamera):
             "frames_missed": enc.frames_missed,
         }
 
+    def capture_frames(
+        self, count: int, timeout_s: float
+    ) -> list[tuple[int | None, int | None]]:
+        """Frames of the main stream from the running camera (started at init).
+
+        Each request is released at once, so the burst holds no buffer; no encoder
+        runs, so nothing is written and the TTL callback is not called.
+        """
+        if not self.camera:
+            return []
+        deadline = time.monotonic() + timeout_s
+        samples: list[tuple[int | None, int | None]] = []
+        while len(samples) < count:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                request = self.camera.capture_request(wait=remaining)
+            except TimeoutError:
+                break
+            try:
+                sensor_ts = request.get_metadata().get("SensorTimestamp")
+                frame_bytes = len(request.make_buffer("main"))
+            finally:
+                request.release()
+            samples.append((sensor_ts, frame_bytes))
+        return samples
+
     def timestamp_rows(self, start: int) -> Any:
         enc = self.encoder
         if not isinstance(enc, TimestampH264Encoder):

@@ -178,6 +178,20 @@ class BaseCamera(ABC):
         """Frame count, last frame time (monotonic ns) and gap statistics, if known."""
         return {}
 
+    def capture_frames(
+        self, count: int, timeout_s: float
+    ) -> list[tuple[int | None, int | None]]:
+        """Wait for up to ``count`` frames from the open camera, without recording.
+
+        Returns one ``(sensor_ts_ns, frame_bytes)`` pair per frame that arrived
+        within ``timeout_s``; either value is None when the backend cannot read it.
+        Nothing is encoded or written, and the pre-encoder callback (the TTL-out
+        pulse) is not called.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} cannot capture frames without recording"
+        )
+
     def timestamp_rows(self, start: int) -> Any:
         """Frame timestamp rows from row ``start`` on, as an (n, 2) int64 array of
         (sensor_ts, monotonic_ts); None if the backend keeps none. Safe to call from

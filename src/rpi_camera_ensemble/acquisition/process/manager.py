@@ -29,6 +29,7 @@ from rpi_camera_ensemble.config.acquisition import (
     SessionResult,
 )
 from rpi_camera_ensemble.config.camera.camera import CameraStatus
+from rpi_camera_ensemble.config.selftest import AgentSelftestRequest, SelftestResult
 
 # Seconds to wait for the acquisition process: camera init (incl. warmup), a
 # preview/record command, and a stop (encoder flush and file saves).
@@ -63,6 +64,8 @@ class AcquisitionProcessManager:
         self._stuck = False
         # The record of the latest acquisition, kept after its process has gone
         self._session: LastSession | None = None
+        # The result of the latest selftest; a selftest never touches `_session`
+        self._selftest: SelftestResult | None = None
         # Recording limit of the current acquisition and when its recording started
         self._max_recording_s: float | None = None
         self._recording_since: float | None = None
@@ -118,6 +121,10 @@ class AcquisitionProcessManager:
     @property
     def last_session(self) -> LastSession | None:
         return self._session
+
+    @property
+    def last_selftest(self) -> SelftestResult | None:
+        return self._selftest
 
     def _end_session(
         self,
@@ -279,33 +286,10 @@ class AcquisitionProcessManager:
                     "an acquisition process already exists", WRONG_STATE
                 )
 
-            self._command_queue = mp.Queue()
-            self._response_queue = mp.Queue()
-            self._status_queue = mp.Queue()
-            self._log_queue = mp.Queue()
-            self._snapshot = self._snapshot_at = None
-
-            # Logging and status heartbeats
-            self._stop_log_thread.clear()
-            self._log_thread = threading.Thread(target=self._log_reader, daemon=True)
-            self._log_thread.start()
-            self._status_thread = threading.Thread(
-                target=self._status_reader, args=(self._status_queue,), daemon=True
-            )
-            self._status_thread.start()
-
-            # Create and start process
-            self._process = AcquisitionProcess(
-                instance_name=self._instance_name,
+            self._spawn(
                 acquisition_request=acquisition_request,
                 acquisition_paths=acquisition_paths,
-                # Queues
-                command_queue=self._command_queue,
-                response_queue=self._response_queue,
-                log_queue=self._log_queue,
-                status_queue=self._status_queue,
             )
-            self._process.start()
             self._acquisition_uuid = acquisition_uuid
             self._initialized = False
             self._in_flight = "init"
@@ -340,6 +324,117 @@ class AcquisitionProcessManager:
                 return failed
             self._initialized = True
             return ok_reply()
+
+    def _spawn(self, **process_args: Any) -> None:
+        """Start an acquisition process with fresh queues and its reader threads.
+
+        Called under the transition lock with no process registered.
+        """
+        self._command_queue = mp.Queue()
+        self._response_queue = mp.Queue()
+        self._status_queue = mp.Queue()
+        self._log_queue = mp.Queue()
+        self._snapshot = self._snapshot_at = None
+
+        # Logging and status heartbeats
+        self._stop_log_thread.clear()
+        self._log_thread = threading.Thread(target=self._log_reader, daemon=True)
+        self._log_thread.start()
+        self._status_thread = threading.Thread(
+            target=self._status_reader, args=(self._status_queue,), daemon=True
+        )
+        self._status_thread.start()
+
+        self._process = AcquisitionProcess(
+            instance_name=self._instance_name,
+            command_queue=self._command_queue,
+            response_queue=self._response_queue,
+            log_queue=self._log_queue,
+            status_queue=self._status_queue,
+            **process_args,
+        )
+        self._process.start()
+
+    def selftest(
+        self,
+        request: AgentSelftestRequest,
+        init_timeout: float = INIT_TIMEOUT_S,
+    ) -> tuple[CommandReply, SelftestResult | None]:
+        """Run the camera selftest in an acquisition process and record its result.
+
+        Refused (``wrong_state``, no result) while any acquisition process exists:
+        a session, or a failed process that needs a reset. Otherwise the process
+        opens the camera, checks a burst of frames, closes it and exits; it is
+        destroyed here whatever happened. The result is kept as ``last_selftest``;
+        ``last_session`` is not touched. Any failure, an exception included, is a
+        failed result. Holds the transition lock throughout, so no init
+        interleaves; the agent state reads ``initializing`` meanwhile.
+        """
+        with self._lock:
+            if self._process is not None:
+                return (
+                    failed_reply(
+                        f"an acquisition process exists (agent {self.state}); "
+                        "the selftest needs the camera free",
+                        WRONG_STATE,
+                    ),
+                    None,
+                )
+            started = datetime.now()
+            try:
+                result = self._run_selftest(request, init_timeout)
+            except Exception as e:  # noqa: BLE001 - never a passed selftest
+                self._logger.exception("Selftest failed")
+                result = SelftestResult(
+                    reason=f"{type(e).__name__}: {e}", error_code=ACQUISITION_FAILED
+                )
+            finally:
+                if self._process is not None:
+                    process = self._process
+                    if not self.destroy_process():
+                        result = SelftestResult(
+                            reason=f"selftest process {process.pid} is still alive "
+                            "after SIGKILL",
+                            error_code=ACQUISITION_FAILED,
+                        )
+            result.started = result.started or started
+            result.ended = result.ended or datetime.now()
+            result.frames_requested = result.frames_requested or request.frames
+            if result.ok:
+                result.reason = result.error_code = None
+            self._selftest = result
+            if result.ok:
+                return ok_reply(), result
+            return (
+                failed_reply(result.reason, result.error_code or ACQUISITION_FAILED),
+                result,
+            )
+
+    def _run_selftest(
+        self, request: AgentSelftestRequest, init_timeout: float
+    ) -> SelftestResult:
+        """Start the selftest process and read its result from the init reply."""
+        self._spawn(acquisition_request=None, acquisition_paths=None, selftest=request)
+        self._acquisition_uuid = None
+        self._initialized = False
+        self._in_flight = "selftest"
+        timeout = init_timeout + request.timeout_s
+        try:
+            reply = self._await_reply(INIT_REQUEST_ID, timeout)
+        finally:
+            self._in_flight = None
+        if reply is None:
+            return SelftestResult(
+                reason=f"no selftest result within {timeout:g} s",
+                error_code=ACQUISITION_FAILED,
+            )
+        body = reply.get("selftest")
+        if isinstance(body, dict):
+            return SelftestResult.model_validate(body)
+        return SelftestResult(
+            reason=reply.get("error") or "selftest process gave no result",
+            error_code=reply.get("error_code") or ACQUISITION_FAILED,
+        )
 
     def destroy_process(self, timeout: float = DESTROY_TIMEOUT_S) -> bool:
         """Signal the process to stop, wait for it, and escalate to terminate and kill.
@@ -411,6 +506,7 @@ class AcquisitionProcessManager:
         status = self._status()
         status.agent_state = self.state
         status.last_session = self._session
+        status.last_selftest = self._selftest
         return status
 
     def _status(self) -> AcquisitionStatusResponse:

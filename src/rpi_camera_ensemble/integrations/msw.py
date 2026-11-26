@@ -15,8 +15,11 @@ config the conductor uses, so it is never sent a command or written into the ses
 YAML. An agent whose ``/agent/info`` lists no camera sensor
 (``capabilities.camera_models``, read without opening the camera) is reported
 ``failed`` with ``no_camera``, unless its camera config uses the ``fake`` backend. An
-agent that answers but still holds an acquisition (a host process killed
-mid-session leaves its agents recording) is reported ``failed`` with
+idle agent that lists the camera selftest in its capabilities then runs it (camera
+opened, a burst of frames checked, camera closed; no file, no TTL pulse) and is
+``failed`` at step ``selftest`` when it does not pass; older agents get only the
+checks above. An agent that answers but still holds an acquisition (a host process
+killed mid-session leaves its agents recording) is reported ``failed`` with
 ``agent_busy``, or ``agent_failed`` for a dead acquisition process, naming that
 acquisition; preflight never ends it. ``reset`` does: it ends whatever acquisition
 each agent holds, its files saved (structurally the ``ResettableCameraBackend``
@@ -51,10 +54,15 @@ from pydantic import SecretStr
 
 from rpi_camera_ensemble import __version__
 from rpi_camera_ensemble.conductor.agent_client import agent_base_url
-from rpi_camera_ensemble.conductor.models import UNREACHABLE, AgentResult
+from rpi_camera_ensemble.conductor.models import (
+    UNREACHABLE,
+    AgentResult,
+    agent_features,
+)
 from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
 from rpi_camera_ensemble.config.camera.camera import CameraBackend
 from rpi_camera_ensemble.config.conductor import ConductorConfig
+from rpi_camera_ensemble.config.selftest import SELFTEST_FEATURE
 
 log = logging.getLogger(__name__)
 
@@ -372,7 +380,7 @@ class RceBackend:
 
     def preflight(self) -> list[UnitResult]:
         """Set up the agents and read each one's status; only an idle agent with a
-        camera sensor is ready.
+        camera sensor (and a passed selftest, where the agent has one) is ready.
 
         An agent that reports no camera model is failed (``no_camera``). An agent
         still holding an acquisition is failed, never reset here.
@@ -419,6 +427,46 @@ class RceBackend:
                 results.append(no_camera)
                 continue
             results.append(self._idle_result(unit, acquisitions.get(unit.agent)))
+        return self._with_selftest(conductor, results)
+
+    def _with_selftest(
+        self, conductor: Any, results: list[UnitResult]
+    ) -> list[UnitResult]:
+        """Run the agents' selftest on the ready units that offer it; a unit whose
+        selftest fails, or cannot be run, is failed. Others are left as they are."""
+        ready = {
+            unit.agent: i
+            for i, (unit, result) in enumerate(zip(self._units, results, strict=True))
+            if result.state == UNIT_READY
+            and SELFTEST_FEATURE in agent_features(unit.info)
+        }
+        if not ready:
+            return results
+        try:
+            outcome = conductor.selftest(agents=list(ready), raise_on_failure=False)
+        except Exception as e:  # noqa: BLE001 - never ready without a selftest result
+            log.error("rce selftest failed: %s", e, exc_info=True)
+            outcome = {}
+            error = f"{type(e).__name__}: {e}"
+        else:
+            error = "no selftest result"
+        for agent, i in ready.items():
+            unit = self._units[i]
+            result = outcome.get(agent)
+            selftest = ((result.body or {}).get("selftest") if result else None) or {}
+            if result is None:
+                results[i] = self._result(
+                    unit, UNIT_FAILED, error, CONDUCTOR_ERROR, step="selftest"
+                )
+            elif not result.success:
+                results[i] = self._failed(unit, "selftest", result)
+            else:
+                results[i] = self._result(
+                    unit,
+                    UNIT_READY,
+                    selftest_frames=selftest.get("frames"),
+                    selftest_fps=selftest.get("fps_measured"),
+                )
         return results
 
     def _no_camera_result(self, unit: _Unit) -> UnitResult | None:

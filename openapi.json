@@ -465,6 +465,16 @@
             ],
             "title": "Instance Name"
           },
+          "last_selftest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SelftestResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "last_session": {
             "anyOf": [
               {
@@ -582,6 +592,13 @@
               "type": "string"
             },
             "title": "Camera Models",
+            "type": "array"
+          },
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Features",
             "type": "array"
           },
           "gpio_libraries": {
@@ -765,6 +782,84 @@
           "instance_name"
         ],
         "title": "AgentInfoResponse",
+        "type": "object"
+      },
+      "AgentSelftestRequest": {
+        "additionalProperties": false,
+        "description": "What the selftest checks; every field has a default, so the body is optional.\n\n``camera_config`` is the agent's camera config of the ensemble (backend, sensor\nmode, resolution, frame rate); without it the defaults are used. Its TTL\nsettings are ignored: the selftest never drives a TTL pin.",
+        "properties": {
+          "camera_config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "frames": {
+            "default": 10,
+            "maximum": 200.0,
+            "minimum": 2.0,
+            "title": "Frames",
+            "type": "integer"
+          },
+          "timeout_s": {
+            "default": 3.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 10.0,
+            "title": "Timeout S",
+            "type": "number"
+          }
+        },
+        "title": "AgentSelftestRequest",
+        "type": "object"
+      },
+      "AgentSelftestResponse": {
+        "description": "Reply of ``POST /agent/acquisition/selftest``; ``selftest`` is None only when\nthe selftest was refused (another acquisition holds the camera).",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "selftest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SelftestResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "AgentSelftestResponse",
         "type": "object"
       },
       "AgentState": {
@@ -1273,6 +1368,107 @@
         ],
         "title": "Picamera2VideoEncoder",
         "type": "string"
+      },
+      "SelftestResult": {
+        "description": "Outcome of one selftest; ``ok`` False whenever any check or step failed.",
+        "properties": {
+          "ended": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "fps_expected": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps Expected"
+          },
+          "fps_measured": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps Measured"
+          },
+          "frame_bytes_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame Bytes Min"
+          },
+          "frames": {
+            "default": 0,
+            "title": "Frames",
+            "type": "integer"
+          },
+          "frames_requested": {
+            "default": 0,
+            "title": "Frames Requested",
+            "type": "integer"
+          },
+          "ok": {
+            "default": false,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "started": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started"
+          }
+        },
+        "title": "SelftestResult",
+        "type": "object"
       },
       "SessionResult": {
         "description": "How an acquisition ended (``LastSession.result``).",
@@ -1804,6 +2000,100 @@
           }
         ],
         "summary": "Reset Acquisition",
+        "tags": [
+          "acquisition"
+        ]
+      }
+    },
+    "/api/v1/agent/acquisition/selftest": {
+      "post": {
+        "description": "Open the camera, check a short burst of frames, and close it.\n\nWrites no file, emits no TTL pulse and leaves ``last_session`` as it is; the\nresult is kept as ``last_selftest`` in the acquisition status. Refused (409)\nwhile an acquisition process exists. A failed selftest replies 503 with its\nresult. Listed as ``acquisition_selftest`` in the agent's capabilities.",
+        "operationId": "selftest_api_v1_agent_acquisition_selftest_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AgentSelftestRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Selftest Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSelftestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Missing or invalid API token"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Wrong state or UUID mismatch"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Invalid request or config"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Camera or process failure"
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/_FailureBody"
+                }
+              }
+            },
+            "description": "Not enough storage"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Selftest",
         "tags": [
           "acquisition"
         ]

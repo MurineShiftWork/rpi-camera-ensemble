@@ -28,6 +28,9 @@ class AgentCapabilities(BaseModel):
     camera_models: list[str] = Field(default_factory=list)
     # Board model from the device tree, e.g. "Raspberry Pi 5 Model B Rev 1.0"
     board_model: str | None = None
+    # Optional API verbs this agent serves, e.g. "acquisition_selftest"; a client
+    # calls one only when it is listed (older agents list none)
+    features: list[str] = Field(default_factory=list)
 
 
 class AgentInfoResponse(BaseModel):

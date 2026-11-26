@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, SecretStr, field_validator, model_validat
 from rpi_camera_ensemble import naming
 from rpi_camera_ensemble.config._mixin import ConfigMixin, StrictModel
 from rpi_camera_ensemble.config.camera.camera import CameraConfig
+from rpi_camera_ensemble.config.selftest import SelftestResult
 from rpi_camera_ensemble.utils import datetime_now_str, resolve_path
 
 # Paths
@@ -353,6 +354,8 @@ class AcquisitionStatusResponse(ConfigMixin, BaseModel):
     heartbeat_age_s: float | None = Field(default=None)
     agent_state: AgentState | None = Field(default=None)
     last_session: LastSession | None = Field(default=None)
+    # The agent's latest camera selftest (POST /agent/acquisition/selftest)
+    last_selftest: SelftestResult | None = Field(default=None)
 
 
 class AcquisitionConfigsResponse(BaseModel):

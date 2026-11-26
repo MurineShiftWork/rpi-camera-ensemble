@@ -195,6 +195,12 @@ calls the backend's `reset()`: `Conductor.reset()`, one `UnitResult` per camera
 (`ready` once idle). Preflight never resets itself: the stale acquisition may belong to
 a session that is still running on this or another host.
 
+Before that, `preflight` fails a camera whose agent lists no sensor in its
+`/agent/info` `capabilities.camera_models` (`no_camera`, step `camera_models`). The
+agent reads the sensors from the kernel's camera devices at its start, without opening
+the camera, so a disconnected or undetected sensor shows before any session at no cost.
+Cameras on the `fake` backend have no sensor and skip this check.
+
 When used inside the murineshiftwork ecosystem, the conductor is typically started from
 a central session-control script. The pattern is:
 

@@ -46,8 +46,11 @@ class FakeConductor:
         frames=None,
         camera_errors=None,
         busy=None,
+        camera_models=None,
     ):
         self.config = config
+        # per-agent camera models /agent/info reports; default one sensor each
+        self.camera_models = camera_models or {}
         # per-agent acquisition status fields of an acquisition left by another
         # session; cleared by reset, shared by the conductors of one backend
         self.busy = busy if busy is not None else {}
@@ -88,7 +91,11 @@ class FakeConductor:
                 )
             else:
                 self.agents.setdefault(name, object())
-                results[name] = AgentResult(agent_name=name, success=True)
+                models = self.camera_models.get(name, ["imx219"])
+                info = {"capabilities": {"camera_models": models}}
+                if models is None:
+                    info = {}
+                results[name] = AgentResult(agent_name=name, success=True, body=info)
         return results
 
     def agent_status(self):
@@ -534,3 +541,32 @@ def test_a_camera_whose_frames_stopped_fails_at_stop(ensemble_yaml):
     assert by_agent["cam_a"].state == "stopped"
     assert by_agent["cam_c"].state == "failed"
     assert by_agent["cam_c"].error_code == "no_frames"
+
+
+def test_preflight_fails_an_agent_without_a_camera_model(ensemble_yaml):
+    backend = make_backend(camera_models={"cam_a": [], "cam_b": None})
+    backend.configure({"config": ensemble_yaml}, [])
+    results = by_name(backend.preflight())
+
+    top = results["top"]
+    assert (top.state, top.ok, top.error_code) == ("failed", False, "no_camera")
+    assert top.extra["step"] == "camera_models"
+    assert "no camera sensor" in top.error
+    side = results["side"]  # info without capabilities is never ready
+    assert (side.state, side.error_code) == ("failed", "no_camera")
+    assert results["front"].state == "ready"
+
+
+def test_preflight_skips_the_camera_model_check_for_the_fake_backend(tmp_path):
+    path = tmp_path / "ensemble.yaml"
+    agents = {
+        "cam_a": {
+            "api_url": "http://pi-a.example:8876",
+            "camera_config": {"description": "top", "backend": "fake"},
+        }
+    }
+    path.write_text(yaml.safe_dump({"agents": agents}))
+    backend = make_backend(camera_models={"cam_a": []})
+    backend.configure({"config": str(path)}, [])
+    (result,) = backend.preflight()
+    assert result.state == "ready", result

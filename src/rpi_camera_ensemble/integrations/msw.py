@@ -12,7 +12,10 @@ An agent that does not answer during ``preflight`` is reported ``missing``; one 
 conductor refuses at setup (another API schema version or instance name) is reported
 ``failed`` with the conductor's ``error_code``. Either is left out of the ensemble
 config the conductor uses, so it is never sent a command or written into the session
-YAML. An agent that answers but still holds an acquisition (a host process killed
+YAML. An agent whose ``/agent/info`` lists no camera sensor
+(``capabilities.camera_models``, read without opening the camera) is reported
+``failed`` with ``no_camera``, unless its camera config uses the ``fake`` backend. An
+agent that answers but still holds an acquisition (a host process killed
 mid-session leaves its agents recording) is reported ``failed`` with
 ``agent_busy``, or ``agent_failed`` for a dead acquisition process, naming that
 acquisition; preflight never ends it. ``reset`` does: it ends whatever acquisition
@@ -50,6 +53,7 @@ from rpi_camera_ensemble import __version__
 from rpi_camera_ensemble.conductor.agent_client import agent_base_url
 from rpi_camera_ensemble.conductor.models import UNREACHABLE, AgentResult
 from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
+from rpi_camera_ensemble.config.camera.camera import CameraBackend
 from rpi_camera_ensemble.config.conductor import ConductorConfig
 
 log = logging.getLogger(__name__)
@@ -67,6 +71,9 @@ AGENT_UNHEALTHY = "agent_unhealthy"
 AGENT_BUSY = "agent_busy"
 AGENT_FAILED = "agent_failed"
 RESET_HINT = "run `msw cameras reset --setup <setup>` to save its files and end it"
+# Preflight: the agent's /agent/info lists no camera sensor (none connected, or the
+# kernel did not register it), or the info was not read.
+NO_CAMERA = "no_camera"
 # A camera that recorded no frame (after start, or by the stop), or whose frames had
 # stopped when it was stopped.
 NO_FRAMES = "no_frames"
@@ -117,6 +124,8 @@ class _Unit:
         self.missing_error: str | None = None
         # set by preflight when the conductor refused the agent at setup
         self.refused: AgentResult | None = None
+        # the agent's /agent/info body, read at setup
+        self.info: dict[str, Any] | None = None
 
     @property
     def excluded(self) -> bool:
@@ -315,6 +324,7 @@ class RceBackend:
         for unit in self._units:
             unit.missing_error = None
             unit.refused = None
+            unit.info = None
 
         conductor_config = ConductorConfig(data_dir=self._data_dir)
         root = logging.getLogger()
@@ -332,6 +342,10 @@ class RceBackend:
         conductor.start()
 
         results = conductor.setup_agents(raise_on_failure=False)
+        for unit in self._units:
+            result = results.get(unit.agent)
+            if result is not None and result.success:
+                unit.info = result.body
         for agent in results.failed:
             result = results[agent]
             log.warning("rce agent %s left out: %s", agent, result.error)
@@ -357,9 +371,11 @@ class RceBackend:
     # contract
 
     def preflight(self) -> list[UnitResult]:
-        """Set up the agents and read each one's status; only an idle agent is ready.
+        """Set up the agents and read each one's status; only an idle agent with a
+        camera sensor is ready.
 
-        An agent still holding an acquisition is failed, never reset here.
+        An agent that reports no camera model is failed (``no_camera``). An agent
+        still holding an acquisition is failed, never reset here.
         """
         self._require_configured()
         self._disconnect()
@@ -398,8 +414,38 @@ class RceBackend:
                     )
                 )
                 continue
+            no_camera = self._no_camera_result(unit)
+            if no_camera is not None:
+                results.append(no_camera)
+                continue
             results.append(self._idle_result(unit, acquisitions.get(unit.agent)))
         return results
+
+    def _no_camera_result(self, unit: _Unit) -> UnitResult | None:
+        """Failed result for an agent whose info lists no camera sensor, else None.
+
+        The agent detects sensors from the kernel's camera devices at start, without
+        opening the camera, so a missing or unregistered sensor shows here at no
+        cost. Units on the ``fake`` backend have no sensor and are not checked.
+        """
+        ensemble = self._require_configured()
+        agent_config = ensemble.agents.get(unit.agent)
+        if (
+            agent_config is not None
+            and agent_config.camera_config.backend == CameraBackend.FAKE
+        ):
+            return None
+        capabilities = (unit.info or {}).get("capabilities")
+        if not isinstance(capabilities, dict):
+            error = f"agent {unit.agent} did not report its camera models"
+        elif not capabilities.get("camera_models"):
+            error = (
+                f"agent {unit.agent} reports no camera sensor; check the camera "
+                "cable and that the kernel detects the sensor"
+            )
+        else:
+            return None
+        return self._result(unit, UNIT_FAILED, error, NO_CAMERA, step="camera_models")
 
     def _idle_result(self, unit: _Unit, status: Any) -> UnitResult:
         """Preflight result from an agent's acquisition status: ready only if idle.

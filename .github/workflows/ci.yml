@@ -110,32 +110,66 @@ jobs:
       - name: Check every pinned dependency has a wheel for the Pis
         run: .github/scripts/agent-requirements.sh aarch64 release-assets/*-requirements-*.txt
 
-  # test-rpi (self-hosted aarch64 RPi runner) is DISABLED — no self-hosted runner
-  # is provisioned, so this job hangs/fails on every PR. Backlog: re-enable when
-  # RPi CI hardware is added.
-  # test-rpi:
-  #   name: Test (aarch64 RPi)
-  #   runs-on: [self-hosted, linux, aarch64]
-  #   if: github.event_name == 'pull_request'
-  #   continue-on-error: true
-  #   steps:
-  #     - uses: actions/checkout@v6
-  #       with:
-  #         fetch-depth: 0
-  #     - uses: astral-sh/setup-uv@v7
-  #       with:
-  #         python-version: "3.11"
-  #     - name: Install dependencies
-  #       run: uv sync --extra rpi --extra dev
-  #     - name: Run unit and agent API tests
-  #       run: uv run pytest -m "not hardware" --tb=short
-  #     - name: Run hardware tests
-  #       run: uv run pytest -m hardware --tb=short
+  # The deploy playbook and its role: ansible-lint (settings in deploy/.ansible-lint)
+  # and a syntax check against a one-host inventory that is never contacted. A dry
+  # run (--check) needs a Pi: the playbook first asks each host's agent API whether
+  # it is recording, and later tasks use what check mode skips.
+  deploy-playbook:
+    name: Deploy playbook
+    runs-on: ubuntu-26.04
+    if: "!startsWith(github.event.head_commit.message, 'bump:')"
+    defaults:
+      run:
+        working-directory: deploy
+    steps:
+      - uses: actions/checkout@v6
+
+      # ansible-core 2.22 runs on Python 3.13 or later (the controller only)
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+
+      - name: Lint the playbook
+        run: uvx --from "ansible-lint==${ANSIBLE_LINT_VERSION}" ansible-lint deploy.yaml
+        env:
+          ANSIBLE_LINT_VERSION: "26.11.1"
+
+      - name: Syntax-check the playbook against a dummy inventory
+        run: |
+          printf '[rpis]\nrpi-ci ansible_connection=local\n' > "$RUNNER_TEMP/inventory.ini"
+          uvx --from "ansible-core==${ANSIBLE_CORE_VERSION}" ansible-playbook \
+            -i "$RUNNER_TEMP/inventory.ini" --syntax-check deploy.yaml
+        env:
+          ANSIBLE_CORE_VERSION: "2.22.0"
+
+  # The test suite on GitHub's hosted arm64 runner, the Pis' architecture. It has no
+  # camera sensor or libcamera, so the agent runs on the fake camera; tests marked
+  # `hardware` need a Pi and are left out. Non-blocking: not part of the CI check.
+  test-aarch64:
+    name: Test (aarch64)
+    runs-on: ubuntu-24.04-arm
+    if: "!startsWith(github.event.head_commit.message, 'bump:')"
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: uv sync --extra agent --extra dev
+
+      - name: Run tests
+        run: uv run pytest -m "not hardware"
 
   ci:
     name: CI
     runs-on: ubuntu-26.04
-    needs: [lint, test, test-agent-api, agent-requirements]
+    needs: [lint, test, test-agent-api, agent-requirements, deploy-playbook]
     if: always()
     steps:
       - name: Check required jobs
@@ -151,5 +185,8 @@ jobs:
           fi
           if [[ "${{ needs.agent-requirements.result }}" != "success" && "${{ needs.agent-requirements.result }}" != "skipped" ]]; then
             echo "agent-requirements failed" && exit 1
+          fi
+          if [[ "${{ needs.deploy-playbook.result }}" != "success" && "${{ needs.deploy-playbook.result }}" != "skipped" ]]; then
+            echo "deploy-playbook failed" && exit 1
           fi
           echo "All required checks passed."

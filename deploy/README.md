@@ -225,3 +225,18 @@ sensor_mode:
 | `agent-config.j2` | `/home/pi/.rce/rce-agent.yaml` |
 | `rce-agent.service.j2` | `/etc/systemd/system/rce-agent.service` |
 | `pigpiod.service.j2` | `/etc/systemd/system/pigpiod.service` (pigpio only) |
+
+## Checks
+
+CI lints the playbook and its role with `ansible-lint` (profile and skips in
+`.ansible-lint`) and runs `ansible-playbook --syntax-check` against a one-host inventory
+that is never contacted. To run the same checks before a change, from `deploy/`:
+
+```bash
+uvx ansible-lint deploy.yaml
+printf '[rpis]\nrpi-ci ansible_connection=local\n' > /tmp/inventory.ini
+uvx --from ansible-core ansible-playbook -i /tmp/inventory.ini --syntax-check deploy.yaml
+```
+
+Neither runs a task: what the tasks do on a Pi (packages, boot config, camera and
+agent checks) is only exercised by a deploy.

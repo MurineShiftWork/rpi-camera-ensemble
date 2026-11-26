@@ -1,7 +1,7 @@
 ---
 - name: Provision Raspberry Pi fleet
   hosts: rpis
-  become: yes
+  become: true
   # Only defaults (roles/rce_defaults/defaults/main.yaml): the inventory overrides them.
   roles:
     - rce_defaults
@@ -160,6 +160,8 @@
             --dir {{ rce_cache_dir }}/{{ item.item }} --skip-existing
             --pattern rpi_camera_ensemble-{{ item.item }}-py3-none-any.whl
           loop: "{{ rce_cached_wheels.results | default([]) }}"
+          # runs only for a wheel that is not in the cache yet
+          changed_when: true
           when:
             - rce_download == 'gh'
             - not (item.stat.exists | default(false))
@@ -227,7 +229,7 @@
       command: grep -E "^(camera_auto_detect\s*=\s*1|dtoverlay=(imx|ov)[0-9]+)" /boot/firmware/config.txt
       register: camera_config_check
       changed_when: false
-      ignore_errors: yes
+      ignore_errors: true
 
     - name: Warn if camera interface may not be enabled
       debug:
@@ -249,7 +251,7 @@
 
     - name: Update apt cache
       apt:
-        update_cache: yes
+        update_cache: true
 
     - name: Upgrade all packages (opt-in, -e apt_upgrade=true)
       apt:
@@ -336,33 +338,37 @@
       register: pigpiod_stat
       when: ttl_library == 'pigpio'
 
-    - name: Download pigpio v{{ pigpio_version }} source
+    - name: Download the pigpio source of v{{ pigpio_version }}
       get_url:
         url: "https://github.com/joan2937/pigpio/archive/refs/tags/v{{ pigpio_version }}.tar.gz"
         dest: "/tmp/pigpio-v{{ pigpio_version }}.tar.gz"
+        mode: "0644"
       when: ttl_library == 'pigpio' and not pigpiod_stat.stat.exists
 
     - name: Extract pigpio source
       unarchive:
         src: "/tmp/pigpio-v{{ pigpio_version }}.tar.gz"
         dest: /tmp/
-        remote_src: yes
+        remote_src: true
       when: ttl_library == 'pigpio' and not pigpiod_stat.stat.exists
 
     - name: Build pigpio
       command: make
       args:
         chdir: "{{ pigpio_build_dir }}"
+      changed_when: true
       when: ttl_library == 'pigpio' and not pigpiod_stat.stat.exists
 
     - name: Install pigpio (make install)
       command: make install
       args:
         chdir: "{{ pigpio_build_dir }}"
+      changed_when: true
       when: ttl_library == 'pigpio' and not pigpiod_stat.stat.exists
 
     - name: Refresh shared library cache after pigpio install
       command: ldconfig
+      changed_when: true
       when: ttl_library == 'pigpio' and not pigpiod_stat.stat.exists
 
     - name: Deploy pigpiod systemd service
@@ -380,9 +386,9 @@
     - name: Enable and start pigpiod daemon
       systemd:
         name: pigpiod
-        enabled: yes
+        enabled: true
         state: started
-        daemon_reload: yes
+        daemon_reload: true
       when: ttl_library == 'pigpio'
 
     # Each release gets its own venv in /opt/rce/releases/<version>, and app_venv links
@@ -397,6 +403,7 @@
 
     - name: Install the release into its own venv
       when: not rce_release_marker.stat.exists or rce_reinstall | bool
+      become: true
       become_user: "{{ app_user }}"
       vars:
         # A reinstall replaces what is already in the venv (e.g. a damaged package).
@@ -418,6 +425,7 @@
             owner: "{{ app_user }}"
             group: "{{ app_user }}"
             mode: "0755"
+          become: true
           become_user: root
 
         - name: Copy the requirements file to the Pi
@@ -519,6 +527,7 @@
           file:
             path: "{{ rce_release_dir }}"
             state: absent
+          become: true
           become_user: root
           when: not rce_release_marker.stat.exists
 
@@ -536,8 +545,9 @@
       register: reboot_required_file
 
     # Running kernel, then the newest installed one of the same flavour (rpi-v8,
-    # rpi-2712, ... are installed side by side).
-    - name: Compare the running kernel with the newest installed one
+    # rpi-2712, ... are installed side by side). No pipefail: the loop's last test
+    # is false for every other flavour, which would fail the pipe.
+    - name: Compare the running kernel with the newest installed one  # noqa: risky-shell-pipe
       shell: |
         running=$(uname -r)
         flavour=${running#"${running%%[!0-9.]*}"}
@@ -663,6 +673,7 @@
         {{ rce_release_dir }}/venv/bin/python -c "import sys;
         from rpi_camera_ensemble.config.agent import AgentConfig;
         AgentConfig.from_yaml(sys.argv[1])" {{ rce_release_dir }}/rce-agent.yaml
+      become: true
       become_user: "{{ app_user }}"
       changed_when: false
 
@@ -705,6 +716,7 @@
         if [ -f "$config" ]; then cp -p "$config" "$legacy/rce-agent.yaml"; fi
         chown {{ app_user }}:{{ app_user }} "$legacy"
         rm -rf {{ remote_package_dir }}/dist
+      changed_when: true
       when: rce_venv_path.stat.isdir | default(false) and not rce_venv_path.stat.islnk
 
     - name: Point the agent at the release
@@ -758,7 +770,7 @@
     - name: Enable and start rce-agent service
       systemd:
         name: "{{ service_name }}"
-        enabled: yes
+        enabled: true
         state: started
 
     # Pruning keeps the most recently used releases.
@@ -977,7 +989,7 @@
   handlers:
     - name: Reload systemd
       systemd:
-        daemon_reload: yes
+        daemon_reload: true
 
     - name: Restart pigpiod
       systemd:

@@ -1,0 +1,7 @@
+# ansible-lint settings for the deploy playbook (run from deploy/, as CI does).
+profile: shared
+
+skip_list:
+  # The rce_defaults role only holds the defaults a rig's inventory overrides by
+  # name (ttl_out_pin, data_dir, ...); prefixing them would break every inventory.
+  - var-naming[no-role-prefix]

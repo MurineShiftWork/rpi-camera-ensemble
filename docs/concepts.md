@@ -95,6 +95,13 @@ The agent stops a recording itself once it has run for
 `settings.max_recording_duration_sec` (default 3 h), on its own clock, and records
 the result `max_duration`; the limit holds when the host crashed or lost the network.
 
+A stop is idempotent per session: a stop for the UUID of the latest session after it
+ended (at its duration limit, by an earlier or concurrent stop, by a reset or on a
+signal) gets the reply that ended it, 200 when its files were saved, and changes
+nothing. Every state change of the agent (init, preview, record, stop, reset, the
+duration stop and the stop on a signal) holds one lock, so two of them never
+interleave; status reads never wait on it.
+
 `POST /agent/acquisition/reset` (token required) ends any acquisition whatever its
 UUID, sending it a stop first so its files are saved, and returns the agent to
 `idle`. It fails (503) only when the process is still alive after SIGKILL.

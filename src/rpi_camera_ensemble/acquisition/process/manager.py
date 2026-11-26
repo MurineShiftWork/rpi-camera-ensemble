@@ -73,8 +73,14 @@ class AcquisitionProcessManager:
         self._log_thread: threading.Thread | None = None
         self._status_thread: threading.Thread | None = None
         self._stop_log_thread = threading.Event()
-        self._lock = threading.Lock()
+        # The transition lock: every change of process, state and session record
+        # (API threads, the duration thread, the signal handler) holds it. Reentrant,
+        # because a stop or a failed init destroys the process inside it. Status
+        # reads never take it.
+        self._lock = threading.RLock()
         self._request_lock = threading.Lock()
+        # The reply that ended the latest session, repeated to a later stop for it
+        self._session_reply: CommandReply | None = None
 
         self._logger = logging.getLogger(f"[{self.__class__.__name__}]")
         self._acq_logger = logging.getLogger("[AcquisitionProcess]")
@@ -94,12 +100,31 @@ class AcquisitionProcessManager:
     def last_session(self) -> LastSession | None:
         return self._session
 
-    def _end_session(self, result: str, error: str | None = None) -> None:
-        """Close the session record with its result."""
+    def _end_session(
+        self, result: str, reply: CommandReply, error: str | None = None
+    ) -> None:
+        """Close the session record with its result; the first close wins.
+
+        ``reply`` is what a later stop for this session gets; ``error`` defaults to
+        the reply's error.
+        """
         if self._session is not None and self._session.ended is None:
             self._session.ended = datetime.now()
             self._session.result = result
-            self._session.error = error
+            self._session.error = error if error is not None else reply["error"]
+            self._session_reply = reply
+
+    def _ended_session_reply(self, acquisition_uuid: str | UUID) -> CommandReply | None:
+        """The reply that ended the latest session, if it is ``acquisition_uuid``'s."""
+        session = self._session
+        if (
+            session is None
+            or session.ended is None
+            or self._session_reply is None
+            or str(session.acquisition_uuid) != str(acquisition_uuid)
+        ):
+            return None
+        return self._session_reply.copy()
 
     @property
     def is_running(self) -> bool:
@@ -211,7 +236,8 @@ class AcquisitionProcessManager:
 
         Init is idempotent per session UUID: a repeated init for the live, initialized
         acquisition succeeds and leaves it as it is (a conductor retrying a partial
-        ensemble init). Any other init while a process exists fails.
+        ensemble init). Any other init while a process exists fails. The transition
+        lock is held until the init result, so no other transition interleaves.
         """
         acquisition_uuid = str(acquisition_request.session.acquisition_uuid)
         with self._lock:
@@ -265,22 +291,27 @@ class AcquisitionProcessManager:
                 acquisition_name=acquisition_request.session.acquisition_name,
                 started=datetime.now(),
             )
+            self._session_reply = None
             self._logger.info("Acquisition process started")
 
-        reply = self._await_reply(INIT_REQUEST_ID, init_timeout)
-        if reply is None:
-            reply = {
-                "success": False,
-                "error": f"acquisition did not initialize within {init_timeout} s",
-            }
-        if not reply.get("success"):
-            error = reply.get("error") or "acquisition init failed"
-            self._end_session("failed", error)
-            self.destroy_process()
-            return failed_reply(error, reply.get("error_code") or ACQUISITION_FAILED)
-        self._initialized = True
-        self._state = AgentState.READY
-        return ok_reply()
+            # Under the lock: a stop or reset sent during init waits for its outcome
+            reply = self._await_reply(INIT_REQUEST_ID, init_timeout)
+            if reply is None:
+                reply = {
+                    "success": False,
+                    "error": f"acquisition did not initialize within {init_timeout} s",
+                }
+            if not reply.get("success"):
+                failed = failed_reply(
+                    reply.get("error") or "acquisition init failed",
+                    reply.get("error_code") or ACQUISITION_FAILED,
+                )
+                self._end_session("failed", failed)
+                self.destroy_process()
+                return failed
+            self._initialized = True
+            self._state = AgentState.READY
+            return ok_reply()
 
     def destroy_process(self, timeout: float = DESTROY_TIMEOUT_S) -> bool:
         """Signal the process to stop, wait for it, and escalate to terminate and kill.
@@ -412,19 +443,21 @@ class AcquisitionProcessManager:
         return _from_process(reply)
 
     def start_preview(self) -> CommandReply:
-        reply = self._command("start_preview", COMMAND_TIMEOUT_S)
-        if reply["success"] and self._state == AgentState.READY:
-            self._state = AgentState.PREVIEWING
-        return reply
+        with self._lock:
+            reply = self._command("start_preview", COMMAND_TIMEOUT_S)
+            if reply["success"] and self._state == AgentState.READY:
+                self._state = AgentState.PREVIEWING
+            return reply
 
     def start_recording(self) -> CommandReply:
-        reply = self._command("start_recording", COMMAND_TIMEOUT_S)
-        if reply["success"]:
-            self._state = AgentState.RECORDING
-            if self._recording_since is None:
-                self._recording_since = time.monotonic()
-                self._start_duration_check()
-        return reply
+        with self._lock:
+            reply = self._command("start_recording", COMMAND_TIMEOUT_S)
+            if reply["success"]:
+                self._state = AgentState.RECORDING
+                if self._recording_since is None:
+                    self._recording_since = time.monotonic()
+                    self._start_duration_check()
+            return reply
 
     def _start_duration_check(self) -> None:
         thread = threading.Thread(
@@ -436,33 +469,44 @@ class AcquisitionProcessManager:
         self._duration_thread = thread
         thread.start()
 
+    def _recording_over_limit(self, acquisition_uuid: str | None) -> bool | None:
+        """Whether this recording reached its limit; None once it is no longer on."""
+        if (
+            acquisition_uuid is None
+            or self._acquisition_uuid != acquisition_uuid
+            or self._state != AgentState.RECORDING
+            or self._recording_since is None
+            or self._max_recording_s is None
+        ):
+            return None
+        return time.monotonic() - self._recording_since >= self._max_recording_s
+
     def _check_duration(self, acquisition_uuid: str | None) -> None:
         """Stop the recording at `max_recording_duration_sec`, on the agent's clock.
 
         The limit holds without the conductor: a recording whose host crashed or
-        lost the network ends and is saved instead of filling the disk.
+        lost the network ends and is saved instead of filling the disk. The check
+        is repeated under the transition lock, so a stop that got there first is
+        not followed by a second one.
         """
         while True:
             time.sleep(DURATION_CHECK_S)
-            if (
-                acquisition_uuid is None
-                or self._acquisition_uuid != acquisition_uuid
-                or self._state != AgentState.RECORDING
-                or self._recording_since is None
-                or self._max_recording_s is None
-            ):
+            over = self._recording_over_limit(acquisition_uuid)
+            if over is None:
                 return
-            elapsed = time.monotonic() - self._recording_since
-            if elapsed < self._max_recording_s:
+            if not over:
                 continue
-            self._logger.warning(
-                f"Recording reached max_recording_duration_sec "
-                f"({self._max_recording_s:g} s): stopping it"
-            )
-            reply = self.stop_acquisition_reply(acquisition_uuid)
-            if self._session is not None and reply["success"]:
-                self._session.result = "max_duration"
-            return
+            with self._lock:
+                if acquisition_uuid is None or not self._recording_over_limit(
+                    acquisition_uuid
+                ):
+                    return
+                self._logger.warning(
+                    f"Recording reached max_recording_duration_sec "
+                    f"({self._max_recording_s:g} s): stopping it"
+                )
+                self._stop(acquisition_uuid, result="max_duration")
+                return
 
     def stop_acquisition_reply(self, acquisition_uuid: str | UUID) -> CommandReply:
         """Stop and save; `error_code` is set whenever the stop failed.
@@ -471,14 +515,31 @@ class AcquisitionProcessManager:
         `error_code` `UUID_MISMATCH` ("uuid_mismatch"); the process is left running
         and recording. Any other outcome ends the process: after its reply (it saves
         and exits by itself), or when it is dead or does not reply in time.
+
+        Idempotent per session: a stop for the UUID of the session that already
+        ended (stopped at its max duration, by an earlier or concurrent stop, by a
+        reset or a signal) returns the reply that ended it.
         """
+        with self._lock:
+            return self._stop(acquisition_uuid, result="stopped")
+
+    def _stop(self, acquisition_uuid: str | UUID, result: str) -> CommandReply:
+        """`stop_acquisition_reply` under the transition lock; ``result`` is the
+        session result when the stop succeeds."""
         if self._process is None:
+            ended = self._ended_session_reply(acquisition_uuid)
+            if ended is not None:
+                self._logger.info(
+                    f"Acquisition {acquisition_uuid} already ended "
+                    f"({self._session.result if self._session else '?'})"
+                )
+                return ended
             return failed_reply("no acquisition process", WRONG_STATE)
         if self._exit_code() is not None:
-            died = self._died_message()
+            died = failed_reply(self._died_message(), ACQUISITION_FAILED)
             self._end_session("died", died)
             self.destroy_process()
-            return failed_reply(died, ACQUISITION_FAILED)
+            return died
 
         before, self._state = self._state, AgentState.STOPPING
         reply = self._request(
@@ -492,54 +553,67 @@ class AcquisitionProcessManager:
             return failed_reply(reply.get("error"), UUID_MISMATCH)
 
         if reply is None:
-            result = failed_reply(
+            stopped = failed_reply(
                 f"no reply to 'stop' within {STOP_TIMEOUT_S} s", ACQUISITION_FAILED
             )
         else:
-            result = _from_process(reply)
+            stopped = _from_process(reply)
         process = self._process
         if not self.destroy_process() and process is not None and process.is_alive():
-            result["success"] = False
-            result["error_code"] = ACQUISITION_FAILED
-            result["error"] = "; ".join(
+            stopped["success"] = False
+            stopped["error_code"] = ACQUISITION_FAILED
+            stopped["error"] = "; ".join(
                 e
                 for e in (
-                    result["error"],
+                    stopped["error"],
                     f"acquisition process {process.pid} did not exit and is still "
                     "alive",
                 )
                 if e
             )
-        self._end_session("stopped" if result["success"] else "failed", result["error"])
-        return result
+        self._end_session(result if stopped["success"] else "failed", stopped)
+        return stopped
 
     def reset(self) -> CommandReply:
         """End whatever acquisition there is, whatever its UUID, and clear ``failed``.
 
         A live process is sent a stop with its own UUID first, so its files are
         saved; then it is destroyed. Fails only when the process is still alive
-        after SIGKILL.
+        after SIGKILL. A later stop for the reset session gets the reply of that
+        stop.
         """
-        if self._process is None:
-            self._state = AgentState.IDLE
-            return ok_reply()
-        if self._exit_code() is None and self._acquisition_uuid is not None:
-            self._request(
-                AcquisitionCommand(
-                    command="stop", params={"acquisition_uuid": self._acquisition_uuid}
-                ),
-                STOP_TIMEOUT_S,
+        with self._lock:
+            if self._process is None:
+                self._state = AgentState.IDLE
+                return ok_reply()
+            if self._exit_code() is None and self._acquisition_uuid is not None:
+                reply = self._request(
+                    AcquisitionCommand(
+                        command="stop",
+                        params={"acquisition_uuid": self._acquisition_uuid},
+                    ),
+                    STOP_TIMEOUT_S,
+                )
+                stopped = (
+                    _from_process(reply)
+                    if reply is not None
+                    else failed_reply(
+                        f"no reply to 'stop' within {STOP_TIMEOUT_S} s",
+                        ACQUISITION_FAILED,
+                    )
+                )
+                self._end_session("reset", stopped, error="reset by request")
+            else:
+                self._end_session(
+                    "died", failed_reply(self._died_message(), ACQUISITION_FAILED)
+                )
+            process = self._process
+            if self.destroy_process() or process is None:
+                return ok_reply()
+            return failed_reply(
+                f"acquisition process {process.pid} is still alive after SIGKILL",
+                ACQUISITION_FAILED,
             )
-        else:
-            self._end_session("died", self._died_message())
-        self._end_session("reset", "reset by request")
-        process = self._process
-        if self.destroy_process() or process is None:
-            return ok_reply()
-        return failed_reply(
-            f"acquisition process {process.pid} is still alive after SIGKILL",
-            ACQUISITION_FAILED,
-        )
 
     def stop_acquisition(self, acquisition_uuid: str | UUID) -> tuple[bool, str | None]:
         """Stop and save; reports a process that had already died instead of success.

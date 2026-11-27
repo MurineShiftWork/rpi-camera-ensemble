@@ -176,6 +176,8 @@ class RceBackend:
         self._conductor: Any = None
         self._target: CameraTarget | None = None
         self._stop_results: list[UnitResult] | None = None
+        # agent -> its failed result at the last preflight; start leaves these out
+        self._preflight_failed: dict[str, UnitResult] = {}
 
     # configure
 
@@ -368,6 +370,8 @@ class RceBackend:
         return conductor
 
     def _disconnect(self) -> None:
+        # a preflight result holds only for the conductor it was read with
+        self._preflight_failed = {}
         conductor, self._conductor = self._conductor, None
         if conductor is None:
             return
@@ -427,7 +431,13 @@ class RceBackend:
                 results.append(no_camera)
                 continue
             results.append(self._idle_result(unit, acquisitions.get(unit.agent)))
-        return self._with_selftest(conductor, results)
+        results = self._with_selftest(conductor, results)
+        self._preflight_failed = {
+            unit.agent: result
+            for unit, result in zip(self._units, results, strict=True)
+            if not unit.excluded and not result.ok
+        }
+        return results
 
     def _with_selftest(
         self, conductor: Any, results: list[UnitResult]
@@ -570,11 +580,15 @@ class RceBackend:
         return out
 
     def start(self, target: CameraTarget) -> list[UnitResult]:
-        """Initialise, preview and record on every reachable agent.
+        """Initialise, preview and record on every reachable agent that did not fail
+        the last preflight.
 
-        The conductor fans each command out to all its agents, so an agent that
-        failed an earlier step is still sent the later ones; its result stays the
-        first failure.
+        A unit that failed preflight (the selftest included) is sent no start
+        command and not waited on for a first frame; its start result is its
+        preflight failure. The conductor fans each command out to the started
+        agents, so an agent that failed an earlier step is still sent the later
+        ones; its result stays the first failure. The stop still goes to every
+        agent.
         """
         self._require_configured()
         self._target = target
@@ -582,7 +596,8 @@ class RceBackend:
         try:
             conductor = self._conductor or self._connect()
             failures: dict[str, tuple[str, AgentResult]] = {}
-            if conductor.agents:
+            started = [a for a in conductor.agents if a not in self._preflight_failed]
+            if started:
                 steps: list[tuple[str, Callable[[], Any]]] = [
                     (
                         "initialize_acquisition",
@@ -590,34 +605,42 @@ class RceBackend:
                             acquisition_path=target.host_relpath,
                             acquisition_name=target.host_name,
                             raise_on_failure=False,
+                            agents=started,
                         ),
                     ),
                     (
                         "start_preview",
-                        lambda: conductor.start_preview(raise_on_failure=False),
+                        lambda: conductor.start_preview(
+                            raise_on_failure=False, agents=started
+                        ),
                     ),
                     (
                         "start_recording",
-                        lambda: conductor.start_recording(raise_on_failure=False),
+                        lambda: conductor.start_recording(
+                            raise_on_failure=False, agents=started
+                        ),
                     ),
                 ]
                 for step, command in steps:
                     results = command()
                     for agent in results.failed:
                         failures.setdefault(agent, (step, results[agent]))
-                    if len(failures) >= len(conductor.agents):
+                    if len(failures) >= len(started):
                         break
         except Exception as e:
             return self._all_failed(e, "start")
 
         if self._conductor is not None and getattr(self._conductor, "agents", None):
-            for agent, result in self._wait_first_frames(set(failures)).items():
+            skip = set(failures) | set(self._preflight_failed)
+            for agent, result in self._wait_first_frames(skip).items():
                 failures.setdefault(agent, ("first_frame", result))
 
         out = []
         for unit in self._units:
             if unit.excluded:
                 out.append(self._excluded(unit))
+            elif unit.agent in self._preflight_failed:
+                out.append(self._preflight_failed[unit.agent])
             elif unit.agent in failures:
                 step, result = failures[unit.agent]
                 out.append(self._failed(unit, step, result))

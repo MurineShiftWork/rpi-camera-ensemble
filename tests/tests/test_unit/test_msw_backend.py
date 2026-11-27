@@ -1,6 +1,7 @@
 """RceBackend against a fake conductor: config checks and per-camera results."""
 
 import logging
+import time
 from datetime import datetime
 from importlib.metadata import entry_points
 
@@ -131,9 +132,11 @@ class FakeConductor:
             for name in self.agents
         }
 
-    def _run(self, op):
+    def _run(self, op, agents=None):
         results = EnsembleResult()
         for name in self.agents:
+            if agents is not None and name not in agents:
+                continue
             if name in self.fail.get(op, ()):
                 results[name] = AgentResult(
                     agent_name=name,
@@ -150,16 +153,16 @@ class FakeConductor:
         self.calls.append(("init", acquisition_path, acquisition_name, kw))
         self.ensemble_config.initialize_session(acquisition_path, acquisition_name)
         self._stop_sent = False
-        return self._run("init")
+        return self._run("init", kw.get("agents"))
 
     def start_preview(self, **kw):
         self.calls.append(("preview", kw))
-        return self._run("preview")
+        return self._run("preview", kw.get("agents"))
 
     def start_recording(self, **kw):
         self.calls.append(("record", kw))
         self.recording = True
-        return self._run("record")
+        return self._run("record", kw.get("agents"))
 
     @property
     def stop_pending(self):
@@ -439,8 +442,16 @@ def test_partial_start_failure(ensemble_yaml):
     conductor = FakeConductor.instances[0]
 
     init = next(c for c in conductor.calls if c[0] == "init")
-    assert init == ("init", "sub/beh", "beh", {"raise_on_failure": False})
-    assert ("record", {"raise_on_failure": False}) in conductor.calls
+    assert init == (
+        "init",
+        "sub/beh",
+        "beh",
+        {"raise_on_failure": False, "agents": list(AGENTS)},
+    )
+    assert (
+        "record",
+        {"raise_on_failure": False, "agents": list(AGENTS)},
+    ) in conductor.calls
 
     top, side, front = results["top"], results["side"], results["front"]
     assert (top.state, top.ok, top.extra["step"]) == (
@@ -650,3 +661,60 @@ def test_a_selftest_that_raises_fails_its_units(ensemble_yaml):
     assert (top.state, top.error_code) == ("failed", "conductor_error")
     assert top.extra["step"] == "selftest" and "event loop gone" in top.error
     assert results["side"].state == "ready"
+
+
+def test_start_leaves_out_a_unit_that_failed_preflight(ensemble_yaml, monkeypatch):
+    import rpi_camera_ensemble.integrations.msw as msw_mod
+
+    # a dead camera fails the selftest: no start command, no first-frame wait
+    monkeypatch.setattr(msw_mod, "FIRST_FRAME_TIMEOUT_S", 5.0)
+    monkeypatch.setattr(msw_mod, "FRAME_POLL_S", 0.05)
+    backend = make_backend(
+        features={name: SELFTEST for name in AGENTS},
+        fail={"selftest": {"cam_b"}},
+        frames={"cam_b": 0},
+    )
+    backend.configure({"config": ensemble_yaml}, [])
+    preflight = by_name(backend.preflight())
+    t0 = time.monotonic()
+    results = by_name(backend.start(TARGET))
+    assert time.monotonic() - t0 < 1.0
+
+    conductor = FakeConductor.instances[-1]
+    started = ["cam_a", "cam_c"]
+    for op in ("init", "preview", "record"):
+        (call,) = [c for c in conductor.calls if c[0] == op]
+        assert call[-1]["agents"] == started
+    side = results["side"]
+    assert side == preflight["side"]
+    assert (side.state, side.extra["step"]) == ("failed", "selftest")
+    assert results["top"].state == "recording"
+    assert results["front"].state == "recording"
+
+    # the stop still reaches every agent
+    backend.stop("done")
+    stops = [c for c in conductor.calls if c[0] == "stop_acquisition"]
+    assert stops == [("stop_acquisition", {"raise_on_failure": False})]
+
+
+def test_start_without_a_preflight_starts_every_agent(ensemble_yaml):
+    backend = make_backend(fail={"selftest": {"cam_b"}}, features={"cam_b": SELFTEST})
+    backend.configure({"config": ensemble_yaml}, [])
+    backend.preflight()
+    backend.close()  # a new conductor: the old preflight no longer holds
+    backend.start(TARGET)
+    (call,) = [c for c in FakeConductor.instances[-1].calls if c[0] == "init"]
+    assert call[-1]["agents"] == list(AGENTS)
+
+
+def test_start_sends_nothing_when_every_unit_failed_preflight(ensemble_yaml):
+    backend = make_backend(
+        features={name: SELFTEST for name in AGENTS},
+        fail={"selftest": set(AGENTS)},
+    )
+    backend.configure({"config": ensemble_yaml}, [])
+    backend.preflight()
+    results = backend.start(TARGET)
+    ops = [c[0] for c in FakeConductor.instances[-1].calls]
+    assert "init" not in ops and "record" not in ops
+    assert all(r.state == "failed" and r.extra["step"] == "selftest" for r in results)

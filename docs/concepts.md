@@ -229,6 +229,11 @@ calls the backend's `reset()`: `Conductor.reset()`, one `UnitResult` per camera
 (`ready` once idle). Preflight never resets itself: the stale acquisition may belong to
 a session that is still running on this or another host.
 
+`start` leaves out every camera that failed the last preflight (the selftest included):
+under `camera_failure: continue` such a camera is sent no start command and is not waited
+on for a first frame, and its start result is its preflight failure. The stop still goes
+to every agent of the group. A new conductor (after `close`) drops the preflight result.
+
 Before that, `preflight` fails a camera whose agent lists no sensor in its
 `/agent/info` `capabilities.camera_models` (`no_camera`, step `camera_models`). The
 agent reads the sensors from the kernel's camera devices at its start, without opening

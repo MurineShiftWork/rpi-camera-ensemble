@@ -192,6 +192,22 @@ def test_conductor_command_without_raising_returns_failed_agents(conductor):
     assert results.succeeded == ["cam01"]
 
 
+def test_start_commands_on_a_subset_leave_the_others_alone(conductor):
+    a, b, c = _StubAgent("cam01"), _StubAgent("cam02"), _StubAgent("cam03")
+    _use(conductor, a, b, c)
+    subset = ["cam01", "cam03"]
+    for results in (
+        conductor.initialize_acquisition("rce_test", "sess", agents=subset),
+        conductor.start_preview(agents=subset),
+        conductor.start_recording(agents=subset),
+    ):
+        assert list(results) == subset
+    assert a.calls == c.calls == ["init", "preview", "record"]
+    assert b.calls == []
+    conductor.stop_acquisition()
+    assert b.calls == ["stop"]
+
+
 def test_initialize_acquisition_raises_on_failure(conductor):
     _use(conductor, _StubAgent("cam01"), _StubAgent("cam02", success=False))
     with pytest.raises(EnsembleError) as excinfo:

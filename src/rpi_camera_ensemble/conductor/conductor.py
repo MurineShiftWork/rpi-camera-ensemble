@@ -572,8 +572,10 @@ class Conductor:
         acquisition_path: str | Path,
         acquisition_name: str,
         raise_on_failure: bool = True,
+        agents: list[str] | None = None,
     ) -> EnsembleResult:
-        """Send per-agent acquisition config to all agents without starting recording.
+        """Send per-agent acquisition config to all agents (or to ``agents``) without
+        starting recording.
 
         Reuses the current session if it is still init-only (no recording started,
         no stop attempted) and has the same path and name, so a retry after a
@@ -585,6 +587,7 @@ class Conductor:
             acquisition_path: Relative subdirectory for output files on each agent.
             acquisition_name: Base name for all output files in this session.
             raise_on_failure: Raise ``EnsembleError`` if any agent failed.
+            agents: Only these agents (default: every agent).
 
         Returns:
             Per-agent results.
@@ -636,19 +639,27 @@ class Conductor:
             init_agent,
             self.config.init_timeout,
             raise_on_failure,
+            agents,
         )
 
-    def start_preview(self, raise_on_failure: bool = True) -> EnsembleResult:
-        """Start camera preview on all agents (allows auto-exposure to settle)."""
+    def start_preview(
+        self, raise_on_failure: bool = True, agents: list[str] | None = None
+    ) -> EnsembleResult:
+        """Start camera preview on all agents, or on ``agents`` (allows auto-exposure
+        to settle)."""
         return self._run_command(
             "start_preview",
             lambda agent: agent.start_preview(),
             self.config.request_timeout,
             raise_on_failure,
+            agents,
         )
 
-    def start_recording(self, raise_on_failure: bool = True) -> EnsembleResult:
-        """Begin video recording and TTL emission on all agents concurrently.
+    def start_recording(
+        self, raise_on_failure: bool = True, agents: list[str] | None = None
+    ) -> EnsembleResult:
+        """Begin video recording and TTL emission on all agents (or on ``agents``)
+        concurrently.
 
         Closes the session for reuse and starts the recording limit timer.
         """
@@ -659,6 +670,7 @@ class Conductor:
             lambda agent: agent.start_recording(),
             self.config.request_timeout,
             raise_on_failure,
+            agents,
         )
 
     def stop_acquisition(self, raise_on_failure: bool = True) -> EnsembleResult:

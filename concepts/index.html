@@ -1,0 +1,1419 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Documentation for the RPi Camera Ensemble project">
+      
+      
+      
+        <link rel="canonical" href="https://MurineShiftWork.github.io/rpi-camera-ensemble/concepts/">
+      
+      
+        <link rel="prev" href="../usage/">
+      
+      
+        <link rel="next" href="../tutorial/dependencies/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../img/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Concepts - RPi Camera Ensemble</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#concepts" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="RPi Camera Ensemble" class="md-header__button md-logo" aria-label="RPi Camera Ensemble" data-md-component="logo">
+      
+  <img src="../img/icon-white.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            RPi Camera Ensemble
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Concepts
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9 2C5.13 2 2 5.13 2 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.87-3.13-7-7-7M6 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H6zm13-8h-2l-3.2 9h1.9l.7-2h3.2l.7 2h1.9zm-2.15 5.65L18 15l1.15 3.65z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="amber"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 2.38 1.19 4.47 3 5.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26c1.81-1.27 3-3.36 3-5.74a7 7 0 0 0-7-7M9 21a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-1H9z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="amber"  aria-label="Switch to system preference"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Switch to system preference" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 1 7 7c0 2.38-1.19 4.47-3 5.74V17a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1v-2.26C6.19 13.47 5 11.38 5 9a7 7 0 0 1 7-7M9 21v-1h6v1a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1m3-17a5 5 0 0 0-5 5c0 2.05 1.23 3.81 3 4.58V16h4v-2.42c1.77-.77 3-2.53 3-4.58a5 5 0 0 0-5-5"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+          <a href="javascript:void(0)" class="md-search__icon md-icon" title="Share" aria-label="Share" data-clipboard data-clipboard-text="" data-md-component="search-share" tabindex="-1">
+            
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9a3 3 0 0 0-3 3 3 3 0 0 0 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.15c-.05.21-.08.43-.08.66 0 1.61 1.31 2.91 2.92 2.91s2.92-1.3 2.92-2.91A2.92 2.92 0 0 0 18 16.08"/></svg>
+          </a>
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/MurineShiftWork/rpi-camera-ensemble" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M202.1 328.7c0 20.9-10.9 55.1-36.7 55.1s-36.7-34.2-36.7-55.1 10.9-55.1 36.7-55.1 36.7 34.2 36.7 55.1M496 278.2c0 31.9-3.2 65.7-17.5 95-37.9 76.6-142.1 74.8-216.7 74.8-75.8 0-186.2 2.7-225.6-74.8-14.6-29-20.2-63.1-20.2-95 0-41.9 13.9-81.5 41.5-113.6-5.2-15.8-7.7-32.4-7.7-48.8 0-21.5 4.9-32.3 14.6-51.8 45.3 0 74.3 9 108.8 36 29-6.9 58.8-10 88.7-10 27 0 54.2 2.9 80.4 9.2 34-26.7 63-35.2 107.8-35.2 9.8 19.5 14.6 30.3 14.6 51.8 0 16.4-2.6 32.7-7.7 48.2 27.5 32.4 39 72.3 39 114.2m-64.3 50.5c0-43.9-26.7-82.6-73.5-82.6-18.9 0-37 3.4-56 6-14.9 2.3-29.8 3.2-45.1 3.2-15.2 0-30.1-.9-45.1-3.2-18.7-2.6-37-6-56-6-46.8 0-73.5 38.7-73.5 82.6 0 87.8 80.4 101.3 150.4 101.3h48.2c70.3 0 150.6-13.4 150.6-101.3m-82.6-55.1c-25.8 0-36.7 34.2-36.7 55.1s10.9 55.1 36.7 55.1 36.7-34.2 36.7-55.1-10.9-55.1-36.7-55.1"/></svg>
+  </div>
+  <div class="md-source__repository">
+    MurineShiftWork/rpi-camera-ensemble
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../getting_started/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Getting Started
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../usage/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Usage
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    <li class="md-tabs__item md-tabs__item--active">
+      <a href="./" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Concepts
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../tutorial/dependencies/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Tutorial
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../api/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  API Reference
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="RPi Camera Ensemble" class="md-nav__button md-logo" aria-label="RPi Camera Ensemble" data-md-component="logo">
+      
+  <img src="../img/icon-white.svg" alt="logo">
+
+    </a>
+    RPi Camera Ensemble
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/MurineShiftWork/rpi-camera-ensemble" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M202.1 328.7c0 20.9-10.9 55.1-36.7 55.1s-36.7-34.2-36.7-55.1 10.9-55.1 36.7-55.1 36.7 34.2 36.7 55.1M496 278.2c0 31.9-3.2 65.7-17.5 95-37.9 76.6-142.1 74.8-216.7 74.8-75.8 0-186.2 2.7-225.6-74.8-14.6-29-20.2-63.1-20.2-95 0-41.9 13.9-81.5 41.5-113.6-5.2-15.8-7.7-32.4-7.7-48.8 0-21.5 4.9-32.3 14.6-51.8 45.3 0 74.3 9 108.8 36 29-6.9 58.8-10 88.7-10 27 0 54.2 2.9 80.4 9.2 34-26.7 63-35.2 107.8-35.2 9.8 19.5 14.6 30.3 14.6 51.8 0 16.4-2.6 32.7-7.7 48.2 27.5 32.4 39 72.3 39 114.2m-64.3 50.5c0-43.9-26.7-82.6-73.5-82.6-18.9 0-37 3.4-56 6-14.9 2.3-29.8 3.2-45.1 3.2-15.2 0-30.1-.9-45.1-3.2-18.7-2.6-37-6-56-6-46.8 0-73.5 38.7-73.5 82.6 0 87.8 80.4 101.3 150.4 101.3h48.2c70.3 0 150.6-13.4 150.6-101.3m-82.6-55.1c-25.8 0-36.7 34.2-36.7 55.1s10.9 55.1 36.7 55.1 36.7-34.2 36.7-55.1-10.9-55.1-36.7-55.1"/></svg>
+  </div>
+  <div class="md-source__repository">
+    MurineShiftWork/rpi-camera-ensemble
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting_started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../usage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Usage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#agent-and-conductor-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Agent and Conductor model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#session-lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Session lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#agent-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Agent state
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Agent state">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#camera-selftest" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Camera selftest
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Failures
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#timing-files-during-a-recording" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Timing files during a recording
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fake-camera" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fake camera
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ttl-sync-backends" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TTL sync backends
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#integration-with-msw-murineshiftwork" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Integration with MSW (murineshiftwork)
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tutorial
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Tutorial
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/dependencies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dependencies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/rpi_camera_cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    RPi Camera CLI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/rpi_config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    RPi Config
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/session_reader/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Session Reader
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#agent-and-conductor-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Agent and Conductor model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#session-lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Session lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#agent-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Agent state
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Agent state">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#camera-selftest" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Camera selftest
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Failures
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#timing-files-during-a-recording" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Timing files during a recording
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fake-camera" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fake camera
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ttl-sync-backends" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TTL sync backends
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#integration-with-msw-murineshiftwork" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Integration with MSW (murineshiftwork)
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="concepts">Concepts</h1>
+<h2 id="agent-and-conductor-model">Agent and Conductor model</h2>
+<p>RPi Camera Ensemble is built around two roles: the <strong>Conductor</strong> and the <strong>Agent</strong>.</p>
+<p>The <strong>Agent</strong> (<code>rpi_camera_ensemble.agent.Agent</code>) runs on each Raspberry Pi. It starts
+a FastAPI HTTP server and owns the local camera acquisition process. The agent is
+normally launched via the <code>rce-agent run</code> CLI command. Each agent is identified by a
+unique <code>instance_name</code> (e.g. <code>rpi-01</code>) which appears in all output filenames.</p>
+<p>The <strong>Conductor</strong> (<code>rpi_camera_ensemble.conductor.Conductor</code>) runs on a central
+acquisition machine (not on the RPis). It holds an <code>AgentClient</code> for each configured
+RPi, keeps a background asyncio event loop running in a daemon thread, and dispatches
+HTTP commands concurrently to all agents. Commands are fired with <code>asyncio.gather</code> so
+the network round-trip to each RPi happens in parallel rather than sequentially.</p>
+<p>The conductor is configured via <code>ConductorConfig</code> (timeouts, heartbeat, log directory)
+and the ensemble via <code>EnsembleAcquisitionConfig</code> (one <code>AgentAcquisitionConfig</code> entry
+per RPi, each specifying the agent URL and camera settings). The <code>AgentClient</code> owns
+the <code>/api/v1</code> prefix: <code>api_url</code> may be <code>http(s)://host:port</code> with or without it.</p>
+<p>Each HTTP request has its own timeout, set above what the agent itself allows for that
+call, so the conductor does not give up while a Pi is still working:</p>
+<table>
+<thead>
+<tr>
+<th><code>ConductorConfig</code> field</th>
+<th>Default</th>
+<th>Agent budget</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>request_timeout</code> (status, preview, record)</td>
+<td>15 s</td>
+<td>10 s per command</td>
+</tr>
+<tr>
+<td><code>init_timeout</code></td>
+<td>60 s</td>
+<td>30 s camera init and warmup, plus process teardown on failure (15 s, then 2 s each after SIGTERM and SIGKILL)</td>
+</tr>
+<tr>
+<td><code>stop_timeout</code></td>
+<td>45 s</td>
+<td>20 s stop and save, plus the same process teardown</td>
+</tr>
+</tbody>
+</table>
+<h2 id="session-lifecycle">Session lifecycle</h2>
+<p>A typical recording session follows four steps:</p>
+<ol>
+<li>
+<p><strong><code>Conductor.start()</code></strong> - starts the background event loop and HTTP session. If
+   you use the conductor as a context manager this is called automatically on
+   <code>__enter__</code>.</p>
+</li>
+<li>
+<p><strong><code>Conductor.setup_agents()</code></strong> - reads <code>EnsembleAcquisitionConfig.agents</code>, creates
+   an <code>AgentClient</code> for each entry and checks every agent concurrently: it must answer
+   its status endpoint, and <code>GET /agent/info</code> must report the conductor's
+   <code>api_schema_version</code> and, if the ensemble entry sets <code>instance_name</code>, that name.
+   An agent that fails is left out, its result naming why (<code>error_code</code>
+   <code>unreachable</code>, <code>incompatible_agent</code> or <code>wrong_agent</code>); <code>EnsembleError</code> is raised
+   unless <code>raise_on_failure=False</code>. Each accepted agent gets its own heartbeat task
+   (every <code>heartbeat_interval</code> seconds, if <code>enable_heartbeat</code>).</p>
+</li>
+<li>
+<p><strong><code>Conductor.initialize_acquisition(acquisition_path, acquisition_name)</code></strong> - calls
+   <code>EnsembleAcquisitionConfig.initialize_session()</code> to attach a fresh UUID and
+   start timestamp, serializes per-agent YAML configs to <code>data_dir</code>, then POSTs the
+   per-agent <code>AgentAcquisitionRequest</code> payload to every agent concurrently. Agents
+   configure their camera and output paths at this point but do not yet record.
+   <code>acquisition_path</code> is relative to each agent's <code>data_dir</code> and uses <code>/</code> (no
+   absolute path, no Windows drive or backslash, no <code>..</code>) and <code>acquisition_name</code> has no path separator; an agent refuses anything
+   that would resolve outside <code>data_dir</code> with 422 and <code>error_code</code>
+   <code>invalid_request</code>.
+   A session that is still init-only (no recording started, no stop attempted) with
+   the same path and name is kept, so a retry after a partial init keeps one UUID;
+   an agent that already holds that UUID answers the repeated init with success and
+   leaves its acquisition as it is, while an init with another UUID is refused.</p>
+</li>
+<li>
+<p><strong><code>Conductor.start_recording()</code></strong> - signals every agent to begin video capture and
+   TTL emission simultaneously.
+   The <code>max_recording_duration_sec</code> limit counts from here, once per recording
+   (preview time does not count); when it is exceeded the conductor stops all agents.</p>
+</li>
+</ol>
+<p>To end a session call <strong><code>Conductor.stop_acquisition()</code></strong>, which sends the session UUID
+to every agent as a guard against stale stop requests. A stop right after init (no
+preview or recording) is a success: the acquisition process saves its TTL files and
+exits. <code>Conductor.stop()</code> (or <code>__exit__</code>) stops the session only if no stop was sent
+for it yet, then cancels background tasks, closes the shared HTTP session, joins
+the background thread and closes its event loop. A second <code>stop()</code> does nothing.</p>
+<p>The <code>start_preview()</code> method is available between <code>initialize_acquisition</code> and
+<code>start_recording</code> to let the camera auto-exposure algorithm settle before recording
+begins.</p>
+<h2 id="agent-state">Agent state</h2>
+<p><code>GET /agent/acquisition/status</code> answers from the latest status the acquisition
+process published (every 0.5 s and with each command reply), so it never waits on a
+busy process; <code>heartbeat_age_s</code> is that status's age, and one older than 5 s is
+reported as not responding. It also carries:</p>
+<ul>
+<li><code>agent_state</code>: <code>idle</code>, <code>initializing</code>, <code>ready</code>, <code>previewing</code>, <code>recording</code>,
+  <code>stopping</code> or <code>failed</code>. The agent stores no state of its own: it derives this on
+  each read from whether the acquisition process exists and is alive, the command in
+  flight (init, stop) and the camera phase (<code>status</code>) the process publishes in every
+  heartbeat. <code>failed</code> means the process died, did not exit after a stop and may
+  still hold the camera, or its camera is in <code>error</code> (also mid-recording); a new
+  init is refused until a reset.</li>
+<li><code>last_session</code>: UUID, name, start and end of the latest acquisition, kept after its
+  process has gone, with <code>result</code> (<code>stopped</code>, <code>max_duration</code>, <code>failed</code>, <code>died</code> or
+  <code>reset</code>), <code>reason</code> (what ended it: <code>stop</code>, <code>max_duration</code>, <code>reset</code>, <code>shutdown</code>,
+  <code>init</code> or <code>died</code>) and <code>saved</code> (whether the stop that ended it saved the files). A
+  recording whose camera delivered no frame ends <code>failed</code> (<code>no_frames</code>) with
+  <code>saved: true</code>; a reset records in <code>saved</code> whether its stop saved anything.</li>
+</ul>
+<p>The agent stops a recording itself once it has run for
+<code>settings.max_recording_duration_sec</code> (default 3 h), on its own clock, and records
+the result <code>max_duration</code>; the limit holds when the host crashed or lost the network.</p>
+<p>A stop is idempotent per session: a stop for the UUID of the latest session after it
+ended (at its duration limit, by an earlier or concurrent stop, by a reset or on a
+signal) gets the reply that ended it, 200 when its files were saved, and changes
+nothing. Every state change of the agent (init, preview, record, stop, reset, the
+duration stop and the stop on a signal) holds one lock, so two of them never
+interleave; status reads never wait on it.</p>
+<p><code>POST /agent/acquisition/reset</code> (token required) ends any acquisition whatever its
+UUID, sending it a stop first so its files are saved, and returns the agent to
+<code>idle</code>. It fails (503) only when the process is still alive after SIGKILL.
+<code>Conductor.reset()</code> sends it to every agent; it is the way out when a host process
+was killed mid-session: its agents keep recording (until their own duration limit)
+and refuse the next session's init with 409.</p>
+<h3 id="camera-selftest">Camera selftest</h3>
+<p><code>POST /agent/acquisition/selftest</code> (token required) checks that the camera delivers
+frames without starting a session. The agent starts an acquisition process in selftest
+mode, the same process and transition lock as a session: it opens the camera with the
+<code>camera_config</code> of the request (TTL pins forced off), takes <code>frames</code> frames (2 to 200,
+default 10) from the running camera within <code>timeout_s</code> (at most 10 s, default 3 s),
+releases the camera and exits. No encoder runs and the TTL callback is never set, so
+nothing is written under the data root and no pulse reaches the sync line while other
+devices may be recording.</p>
+<p>The burst fails when fewer frames arrive (<code>no_frames</code>), a frame has no sensor
+timestamp, the timestamps do not increase, a frame buffer is empty, or the measured
+rate is below half the configured frame rate (<code>acquisition_failed</code>); any exception,
+also from the process or its manager, is a failed result, never a pass. A pass replies
+200, a failure 503, both with the result (<code>frames</code>, <code>fps_measured</code>, <code>fps_expected</code>,
+<code>frame_bytes_min</code>, <code>reason</code>). The result is kept as <code>last_selftest</code> in the acquisition
+status; <code>last_session</code> is left as it was. While any acquisition process exists (a
+session, or a failed one awaiting a reset) the selftest is refused with 409
+(<code>wrong_state</code>) and records nothing.</p>
+<p>Agents that serve it list <code>acquisition_selftest</code> in <code>capabilities.features</code> of
+<code>/agent/info</code>. <code>Conductor.selftest()</code> runs it on every set-up agent concurrently, each
+with its ensemble camera config, and returns an <code>EnsembleResult</code> whose
+<code>body["selftest"]</code> holds each result; an agent without the feature fails with
+<code>selftest_unsupported</code> without a request. <code>rce-conductor selftest --config
+ensemble.yaml</code> prints one line per agent and exits 1 if any failed.</p>
+<h2 id="failures">Failures</h2>
+<p>The agent answers a failed acquisition command with a non-2xx status and the same body
+as a success, <code>{"success": false, "error": "..."}</code>. Every failure inside the agent
+carries an <code>error_code</code> (from the acquisition process or its manager), and the status
+is chosen from that code alone, so rewording an error message never changes it:</p>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th><code>error_code</code></th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>409</td>
+<td><code>wrong_state</code>, <code>uuid_mismatch</code></td>
+<td>Wrong state (no acquisition, one already running) or <code>acquisition_uuid</code> mismatch</td>
+</tr>
+<tr>
+<td>422</td>
+<td><code>invalid_request</code></td>
+<td>Invalid request or acquisition config</td>
+</tr>
+<tr>
+<td>503</td>
+<td><code>acquisition_failed</code></td>
+<td>Camera or hardware failure, or the acquisition process died or is not responding</td>
+</tr>
+<tr>
+<td>503</td>
+<td><code>no_frames</code></td>
+<td>A stop that saved the files of a recording without a single frame</td>
+</tr>
+<tr>
+<td>507</td>
+<td><code>insufficient_storage</code></td>
+<td>Not enough storage for <code>max_recording_duration_sec</code></td>
+</tr>
+</tbody>
+</table>
+<p>A stop whose UUID is not the running acquisition's is refused with 409 before it
+reaches the acquisition, which keeps recording.</p>
+<p><code>AgentClient</code> reads the reply into an <code>AgentResult</code> (<code>success</code>, <code>status_code</code>,
+<code>error</code>; <code>status_code</code> is None when the agent could not be reached). A command counts
+as successful only with a 2xx status and <code>success: true</code>, so an older agent that
+answers failures with 200 is still reported as failed.</p>
+<p><code>initialize_acquisition</code>, <code>start_preview</code>, <code>start_recording</code>, <code>stop_acquisition</code> and
+<code>reset</code> (and <code>selftest</code>) return an <code>EnsembleResult</code>, a dict of <code>AgentResult</code> by agent name with <code>failed</code>,
+<code>succeeded</code> and <code>ok</code>. If any agent failed they raise <code>EnsembleError</code>, whose <code>results</code>
+and <code>failed</code> name every agent's outcome. Pass <code>raise_on_failure=False</code> to get the
+results instead and decide whether to continue without the failed agents. The
+<code>rce-conductor run</code> command exits with status 1 when any agent failed.</p>
+<h2 id="timing-files-during-a-recording">Timing files during a recording</h2>
+<p>The frame timestamps (<code>ttl_out</code>) and TTL-in edges (<code>ttl_in</code>) are held in memory and
+saved as npz files when the acquisition stops. So that a killed process or a power
+loss does not lose them, a background thread in the acquisition process appends the
+rows recorded since its last pass to <code>*.ttl_out.partial</code> and <code>*.ttl_in.partial</code> every
+60 s: one append and fsync per file and minute, never a write from the camera's frame
+callback, so a slow SD card delays only that thread. After a clean stop the partial
+files are removed. One left behind means the recording did not stop cleanly: the
+reader then loads that slot from it and marks it <code>recovered</code>, and validation warns
+that up to the last minute may be missing. Format: raw int64 rows, <code>(sensor_ts,
+monotonic_ts)</code> and <code>(kernel_ts, monotonic_ts, level, realtime_ns)</code>.</p>
+<h2 id="fake-camera">Fake camera</h2>
+<p><code>camera_config.backend: fake</code> replaces the sensor with a timer at
+<code>picamera2.framerate</code>. Everything else is the real code: the agent API, the
+acquisition process, the conductor and the msw backend. Each recorded frame calls
+the TTL-out callback and adds a row to the <code>ttl_out</code> timestamps (<code>sensor_ts</code> is the
+monotonic time of the tick). The video file holds one line per frame, not a video.
+The end-to-end tests in <code>tests/tests/test_integration</code> run on it with TTL off
+(<code>out_pin: null</code>, <code>in_pin: null</code>), since the test host has no GPIO.</p>
+<h2 id="ttl-sync-backends">TTL sync backends</h2>
+<p>Each agent can emit hardware TTL pulses to synchronise the camera frame timestamps
+with external recording systems. Two GPIO backends are supported:</p>
+<ul>
+<li><strong>lgpio</strong> (<code>LgpioTTLEmitter</code>) - uses the Linux chardev GPIO interface via the
+  <code>lgpio</code> library. Works on both RPi 4 and RPi 5. Recommended for new deployments.</li>
+<li><strong>pigpio</strong> (<code>PigpioTTLEmitter</code>) - uses the <code>pigpio</code> daemon with pre-built waveforms.
+  Legacy option; requires the pigpio daemon to be running on the RPi.</li>
+</ul>
+<p>The backend is selected by the <code>ttl_library</code> field in the camera config
+(<code>"lgpio"</code> or <code>"pigpio"</code>). The <code>TTLEmitter</code> factory class returns the correct
+implementation at runtime and raises <code>ImportError</code> if the requested library is not
+installed.</p>
+<h2 id="integration-with-msw-murineshiftwork">Integration with MSW (murineshiftwork)</h2>
+<p>The <code>rce</code> camera backend (<code>msw.camera</code>) checks frames, not only the agents' replies. An open
+camera that delivers nothing (a ribbon or sensor fault) accepts <code>start_recording</code> and stops
+cleanly. So after the start the backend waits up to 10 s for every camera's first recorded
+frame, and a camera without one is a failed unit (<code>no_frames</code>, step <code>first_frame</code>): under
+msw's <code>camera_failure: raise</code> the run stops before it starts. At the stop, a camera whose
+status just before showed no frames or "no new frames" is reported failed (<code>no_frames</code>)
+instead of stopped.</p>
+<p><code>preflight</code> also reads each agent's acquisition status and fails a camera whose agent is
+not <code>idle</code> (<code>agent_busy</code>; <code>agent_failed</code> for a dead acquisition process; an older agent
+without <code>agent_state</code> counts as busy while <code>running</code>). The error names the stale
+acquisition (name, UUID, start) and points to <code>msw cameras reset --setup &lt;setup&gt;</code>, which
+calls the backend's <code>reset()</code>: <code>Conductor.reset()</code>, one <code>UnitResult</code> per camera
+(<code>ready</code> once idle). Preflight never resets itself: the stale acquisition may belong to
+a session that is still running on this or another host.</p>
+<p><code>start</code> leaves out every camera that failed the last preflight (the selftest included):
+under <code>camera_failure: continue</code> such a camera is sent no start command and is not waited
+on for a first frame, and its start result is its preflight failure. The stop still goes
+to every agent of the group. A new conductor (after <code>close</code>) drops the preflight result.</p>
+<p>Before that, <code>preflight</code> fails a camera whose agent lists no sensor in its
+<code>/agent/info</code> <code>capabilities.camera_models</code> (<code>no_camera</code>, step <code>camera_models</code>). The
+agent reads the sensors from the kernel's camera devices at its start, without opening
+the camera, so a disconnected or undetected sensor shows before any session at no cost.
+Cameras on the <code>fake</code> backend have no sensor and skip this check. Last, every camera
+still <code>ready</code> whose agent lists <code>acquisition_selftest</code> runs the camera selftest
+(<code>Conductor.selftest()</code>), and a camera that does not pass is failed at step <code>selftest</code>
+with the agent's <code>error_code</code>; one whose selftest could not be run at all is failed
+with <code>conductor_error</code>. Older agents without the feature get only the checks above.</p>
+<p>When used inside the murineshiftwork ecosystem, the conductor is typically started from
+a central session-control script. The pattern is:</p>
+<pre><code class="language-python">from rpi_camera_ensemble.config.conductor import ConductorConfig
+from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
+from rpi_camera_ensemble.conductor.conductor import Conductor
+
+conductor_cfg = ConductorConfig.from_yaml(&quot;conductor.yaml&quot;)
+ensemble_cfg = EnsembleAcquisitionConfig.from_yaml(&quot;ensemble.yaml&quot;)
+
+conductor = Conductor.from_acquisition_config(conductor_cfg, ensemble_cfg)
+
+with conductor:
+    conductor.initialize_acquisition(&quot;2026-06-14&quot;, &quot;session_001&quot;)
+    conductor.start_recording()
+    # ... wait for recording duration ...
+    conductor.stop_acquisition()
+</code></pre>
+<p><code>Conductor.from_acquisition_config</code> is a convenience factory that calls <code>start()</code> and
+<code>setup_agents()</code> in sequence, so the conductor is ready to accept acquisition commands
+immediately after construction.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../usage/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Usage">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Usage
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../tutorial/dependencies/" class="md-footer__link md-footer__link--next" aria-label="Next: Dependencies">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Dependencies
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.code.annotate", "content.code.copy", "content.footnote.tooltips", "content.tabs.link", "content.tooltips", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.instant.prefetch", "navigation.instant.progress", "navigation.path", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "navigation.tracking", "search.highlight", "search.share", "search.suggest", "toc.follow"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

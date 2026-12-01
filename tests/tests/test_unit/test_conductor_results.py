@@ -98,7 +98,7 @@ def test_client_connection_error_is_a_failed_result():
 
 class _StubAgent:
     def __init__(self, name: str, success: bool = True, raises: bool = False):
-        self.connection = AgentConnection(name=name, address="10.0.0.1:8876")
+        self.connection = AgentConnection(name=name, address="192.0.2.1:8876")
         self.success = success
         self.raises = raises
         self.calls: list[str] = []
@@ -135,7 +135,7 @@ def conductor(tmp_path):
     ensemble = EnsembleAcquisitionConfig.model_validate(
         {
             "agents": {
-                name: {"api_url": "http://10.0.0.1:8876", "camera_config": {}}
+                name: {"api_url": "http://192.0.2.1:8876", "camera_config": {}}
                 for name in ("cam01", "cam02", "cam03")
             }
         }

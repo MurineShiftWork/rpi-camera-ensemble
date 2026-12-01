@@ -192,12 +192,4 @@ def rce_agent_cli() -> None:
 
 
 if __name__ == "__main__":
-    # sys.argv += ["config"]
-    # sys.argv += ["config", "--to-template", "/home/pi/rce_data/agent.template.yaml"]  # noqa: E501
-    # sys.argv += ["config", "--validate", "/home/pi/rce_data/agent.template.yaml"]
-
-    # sys.argv += ["run"]
-    # sys.argv += ["run", "--config", "/path/to/agent.yaml"]
-    # sys.argv += ["run", "--config", "/home/pi/rce_data/agent.template.yaml"]
-
     rce_agent_cli()

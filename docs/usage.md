@@ -17,7 +17,7 @@ release supports is refused with an error asking to update rpi-camera-ensemble.
 ```yaml
 agents:
   rpi-01:
-    api_url: http://192.168.1.10:8876
+    api_url: http://192.0.2.10:8876
     camera_config:
       picamera2:
         resolution: [1280, 960]   # width x height pixels

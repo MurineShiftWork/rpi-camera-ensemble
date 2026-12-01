@@ -14,7 +14,7 @@ if __name__ == "__main__":
     ensemble_cfg = EnsembleAcquisitionConfig(
         agents={
             "rce3": {
-                "api_url": f"http://192.168.1.131:8876/{API_PREFIX}",
+                "api_url": f"http://192.0.2.131:8876/{API_PREFIX}",
                 "camera_config": cam_conf,
             }
         },

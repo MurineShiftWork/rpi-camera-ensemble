@@ -49,7 +49,7 @@ def test_ensemble_config_roundtrip(tmp_path):
     ensemble = EnsembleAcquisitionConfig(
         agents={
             "cam01": AgentAcquisitionConfig(
-                api_url="http://192.168.1.1:8876",
+                api_url="http://192.0.2.1:8876",
                 camera_config=CameraConfig(),
             )
         }
@@ -58,7 +58,7 @@ def test_ensemble_config_roundtrip(tmp_path):
     ensemble.to_yaml(path)
     loaded = EnsembleAcquisitionConfig.from_yaml(path)
     assert "cam01" in loaded.agents
-    assert loaded.agents["cam01"].api_url == "http://192.168.1.1:8876"
+    assert loaded.agents["cam01"].api_url == "http://192.0.2.1:8876"
 
 
 def test_agent_config_roundtrip(tmp_path):

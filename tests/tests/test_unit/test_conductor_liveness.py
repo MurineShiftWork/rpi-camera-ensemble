@@ -41,16 +41,16 @@ from rpi_camera_ensemble.config.conductor import ConductorConfig
 @pytest.mark.parametrize(
     "address",
     [
-        "http://10.0.0.11:8876",
-        "http://10.0.0.11:8876/",
-        "http://10.0.0.11:8876/api/v1",
-        "http://10.0.0.11:8876//api/v1",
-        "10.0.0.11:8876",
-        "10.0.0.11:8876//api/v1",
+        "http://192.0.2.11:8876",
+        "http://192.0.2.11:8876/",
+        "http://192.0.2.11:8876/api/v1",
+        "http://192.0.2.11:8876//api/v1",
+        "192.0.2.11:8876",
+        "192.0.2.11:8876//api/v1",
     ],
 )
 def test_agent_base_url_owns_the_api_prefix(address):
-    assert agent_base_url(address) == "http://10.0.0.11:8876/api/v1"
+    assert agent_base_url(address) == "http://192.0.2.11:8876/api/v1"
 
 
 def test_agent_base_url_keeps_https_and_path():
@@ -341,7 +341,7 @@ def test_setup_agents_refuses_a_wrong_token(make_conductor, monkeypatch):
 
 class _SlowAgent:
     def __init__(self, name: str, delay: float):
-        self.connection = AgentConnection(name=name, address="10.0.0.11:8876")
+        self.connection = AgentConnection(name=name, address="192.0.2.11:8876")
         self.delay = delay
         self.requests: list[dict] = []
         self.stops: list = []
@@ -369,7 +369,7 @@ class _SlowAgent:
 def test_each_call_waits_for_its_own_timeout(make_conductor, monkeypatch):
     monkeypatch.setattr(conductor_module, "_FAN_OUT_MARGIN_S", 0.0)
     conductor = make_conductor(
-        _ensemble("http://10.0.0.11:8876"), request_timeout=0.3, stop_timeout=3.0
+        _ensemble("http://192.0.2.11:8876"), request_timeout=0.3, stop_timeout=3.0
     )
     conductor.agents = {"cam01": _SlowAgent("cam01", delay=0.8)}  # type: ignore[dict-item]
     assert conductor.stop_acquisition().succeeded == ["cam01"]
@@ -382,7 +382,7 @@ def _session_uuid(agent: _SlowAgent, i: int = -1) -> str:
 
 
 def test_initialize_acquisition_keeps_the_open_session(make_conductor):
-    conductor = make_conductor(_ensemble("http://10.0.0.11:8876"))
+    conductor = make_conductor(_ensemble("http://192.0.2.11:8876"))
     agent = _SlowAgent("cam01", delay=0.0)
     conductor.agents = {"cam01": agent}  # type: ignore[dict-item]
 
@@ -399,7 +399,7 @@ def test_initialize_acquisition_keeps_the_open_session(make_conductor):
 
 
 def test_initialize_acquisition_uses_a_preset_session(make_conductor):
-    ensemble = _ensemble("http://10.0.0.11:8876")
+    ensemble = _ensemble("http://192.0.2.11:8876")
     ensemble.initialize_session(acquisition_path="rce_test", acquisition_name="sess")
     assert ensemble.session is not None
     preset = str(ensemble.session.acquisition_uuid)
@@ -411,7 +411,7 @@ def test_initialize_acquisition_uses_a_preset_session(make_conductor):
 
 
 def test_initialize_acquisition_reuses_only_an_init_only_session(make_conductor):
-    conductor = make_conductor(_ensemble("http://10.0.0.11:8876"))
+    conductor = make_conductor(_ensemble("http://192.0.2.11:8876"))
     agent = _SlowAgent("cam01", delay=0.0)
     conductor.agents = {"cam01": agent}  # type: ignore[dict-item]
 
@@ -426,7 +426,7 @@ def test_initialize_acquisition_reuses_only_an_init_only_session(make_conductor)
 
 
 def test_failed_stop_still_ends_the_session(make_conductor):
-    conductor = make_conductor(_ensemble("http://10.0.0.11:8876"))
+    conductor = make_conductor(_ensemble("http://192.0.2.11:8876"))
     agent = _SlowAgent("cam01", delay=0.0)
 
     async def failing_stop(acquisition_uuid=None):
@@ -451,7 +451,7 @@ def _wait_for(predicate, timeout: float = 5.0) -> bool:
 
 def test_recording_limit_counts_from_record_start(make_conductor):
     conductor = make_conductor(
-        _ensemble("http://10.0.0.11:8876"),
+        _ensemble("http://192.0.2.11:8876"),
         max_recording_duration_sec=1,
         heartbeat_interval=0.1,
     )
@@ -472,7 +472,7 @@ def test_recording_limit_counts_from_record_start(make_conductor):
 
 def test_each_recording_gets_its_own_limit(make_conductor):
     conductor = make_conductor(
-        _ensemble("http://10.0.0.11:8876"),
+        _ensemble("http://192.0.2.11:8876"),
         max_recording_duration_sec=1,
         heartbeat_interval=0.1,
     )

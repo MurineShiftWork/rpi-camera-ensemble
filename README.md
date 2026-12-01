@@ -37,7 +37,7 @@ Conductor (acquisition machine)
 
 ## Requirements
 
-- Python ≥ 3.10
+- Python ≥ 3.11
 - **On each Raspberry Pi**: `picamera2` (system package), `lgpio` (`pip install lgpio`), `gpiod` (system package, diagnostic tools)
 - **On the acquisition machine (Conductor)**: `aiohttp`
 
@@ -186,7 +186,7 @@ overrides one only when it sets it. Pins are BCM GPIO numbers (0 to 27):
 ```yaml
 agents:
   cam01:
-    api_url: http://192.168.1.10:8876
+    api_url: http://192.0.2.10:8876
     camera_config:
       ttl:
         out_duration_us: 1000
@@ -252,4 +252,7 @@ uv run pytest
 
 ## License
 
-Copyright (c) 2025 Lars B. Rollik. All rights reserved. See [LICENSE](LICENSE).
+BSD-3-Clause-NonCommercial: free to use, modify and redistribute for non-commercial research,
+academic and educational purposes under the BSD 3-clause conditions. Commercial use, including
+sale, paid licensing or paid services built on it, needs a separate commercial licence. Copyright
+(c) 2025-present Lars B. Rollik. Full terms in [LICENSE](LICENSE).

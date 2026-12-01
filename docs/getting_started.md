@@ -50,7 +50,7 @@ The Conductor communicates with each Agent over HTTP. Before starting:
 3. Confirm reachability with a quick ping or `curl`:
 
 ```bash
-curl http://192.168.1.10:8876/api/v1/agent/status
+curl http://192.0.2.10:8876/api/v1/agent/status
 ```
 
 ---
@@ -109,7 +109,7 @@ settings:
 
 agents:
   rpi-01:
-    api_url: http://192.168.1.10:8876
+    api_url: http://192.0.2.10:8876
     camera_config:
       ttl:
         # library, gpiochip, out_pin and in_pin come from the agent config
@@ -117,7 +117,7 @@ agents:
         out_duration_us: 1000
 
   rpi-02:
-    api_url: http://192.168.1.11:8876
+    api_url: http://192.0.2.11:8876
     camera_config:
       ttl:
         out_pin: 24        # override: BCM GPIO number

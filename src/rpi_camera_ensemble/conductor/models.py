@@ -29,7 +29,7 @@ class AgentConnection(BaseModel):
     """Connection metadata for a single agent."""
 
     name: str
-    address: str  # agent URL, e.g. "http://10.0.0.11:8876"
+    address: str  # agent URL, e.g. "http://192.0.2.11:8876"
     # Reply of GET /agent/info, read by setup_agents
     info: dict[str, Any] | None = None
     last_status: dict[str, Any] | None = None

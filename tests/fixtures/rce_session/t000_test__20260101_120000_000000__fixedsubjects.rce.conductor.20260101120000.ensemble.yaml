@@ -2,7 +2,7 @@ settings:
   max_recording_duration_sec: 10800.0
 agents:
   cam01:
-    api_url: http://192.168.1.131:8876/api/v1
+    api_url: http://192.0.2.131:8876/api/v1
     camera_config:
       description: top
       min_warmup_before_recording: 2.0
@@ -25,7 +25,7 @@ agents:
         in_pin: 23
         out_duration_us: 1000
   cam02:
-    api_url: http://192.168.1.132:8876/api/v1
+    api_url: http://192.0.2.132:8876/api/v1
     camera_config:
       description: left
       min_warmup_before_recording: 2.0

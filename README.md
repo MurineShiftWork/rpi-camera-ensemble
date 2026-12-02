@@ -1,8 +1,10 @@
-[![PyPI](https://img.shields.io/pypi/v/rpi-camera-ensemble)](https://pypi.org/project/rpi-camera-ensemble/)
+[![PyPI](https://img.shields.io/pypi/v/rpi-camera-ensemble)](https://pypi.org/project/rpi-camera-ensemble/) [![Docs](https://img.shields.io/badge/docs-github.io-blue)](https://murineshiftwork.github.io/rpi-camera-ensemble/)
 
 # RPi Camera Ensemble
 
 Central orchestration of synchronized video acquisition across multiple Raspberry Pi cameras.
+
+**Documentation:** https://murineshiftwork.github.io/rpi-camera-ensemble/
 
 Runs a **Conductor** on the acquisition machine that controls one or more **Agents**: each Agent is a FastAPI server running on an individual Raspberry Pi, managing local camera acquisition and GPIO-based TTL synchronization.
 

@@ -12,9 +12,8 @@ rce_version: ""
 # and every dependency against the release's hashed requirements file.
 rce_source: github
 # How the control machine downloads the release files. gh: `gh release download`, with the
-# control machine's GitHub login (gh auth login, or GH_TOKEN with read access to the
-# repo); the repo is private, so the release asset URLs need that login. url: plain HTTPS
-# from rce_release_url, for a public mirror.
+# control machine's GitHub login (gh auth login, or GH_TOKEN). url: plain HTTPS from
+# rce_release_url (the GitHub release downloads, or a mirror), no login needed.
 rce_download: gh
 rce_repo: MurineShiftWork/rpi-camera-ensemble
 rce_release_url: https://github.com/MurineShiftWork/rpi-camera-ensemble/releases/download

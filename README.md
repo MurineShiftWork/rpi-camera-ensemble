@@ -18,7 +18,11 @@ Runs a **Conductor** on the acquisition machine that controls one or more **Agen
 - **REST API on each agent** under `/api/v1`: `GET /agent/status`, `GET /agent/info` (version, API schema version, instance name, capabilities), `POST /agent/acquisition/init`, `/preview`, `/record`, `/stop`; a failed command answers 409 (wrong state or UUID), 422 (invalid config), 503 (camera or process failure) or 507 (storage) with `{"success": false, "error": ...}`
 - **Heartbeat monitoring**: one background health check per agent, started by `setup_agents()`, with configurable interval
 - **Disk space check**: pre-acquisition guard based on estimated bitrate and free space
-- **CLI**: `rce-agent run/config` entrypoints for systemd or docker-compose deployment
+- **Camera checks**: detected sensors listed without opening the camera; a selftest takes a burst of frames from every camera without recording
+- **Crash safety**: each agent stops at its own duration limit; timestamps are checkpointed to disk every minute; a reset recovers agents left by a killed controller
+- **Session reader**: `RCESession` loads a recorded session, `validate_session` reports frame counts, frame rate, jitter and dropped frames
+- **CLI**: `rce-agent run/config`, `rce-conductor run/selftest/config`, `rce-acquisition run` (one camera, no agent)
+- **Deployment**: Ansible playbook with hashed, pinned releases, a sandboxed systemd service, post-install camera check and offline rollback
 
 ---
 
@@ -40,7 +44,7 @@ Conductor (acquisition machine)
 ## Requirements
 
 - Python ≥ 3.11
-- **On each Raspberry Pi**: `picamera2` (system package), `lgpio` (`pip install lgpio`), `gpiod` (system package, diagnostic tools)
+- **On each Raspberry Pi** (Pi 4 or 5, 64-bit Raspberry Pi OS): `python3-picamera2`, `python3-lgpio` and `gpiod` from apt (`gpiodetect` finds the GPIO chip), in a venv created with `--system-site-packages`
 - **On the acquisition machine (Conductor)**: `aiohttp`
 
 ---
@@ -52,7 +56,9 @@ Conductor (acquisition machine)
 pip install "rpi-camera-ensemble[conductor]"
 
 # On each Raspberry Pi (Agent + TTL sync)
-pip install "rpi-camera-ensemble[agent,lgpio]"
+sudo apt install -y python3-picamera2 python3-lgpio gpiod rpicam-apps
+python3 -m venv --system-site-packages ~/rce-venv
+~/rce-venv/bin/pip install "rpi-camera-ensemble[agent,lgpio]"
 ```
 
 Install from source:
@@ -128,34 +134,6 @@ agents:
     camera_config: {}
 ```
 
-### msw camera backend
-
-`pip install "rpi-camera-ensemble[msw]"` registers `RceBackend` as the `rce` backend
-of the `msw.camera` entry point group (contract from `msw-plugin-api`). It drives
-one ensemble as one camera group.
-
-- Settings: `config`, the ensemble YAML (required), `data_dir`, where the
-  conductor saves each acquisition's ensemble and conductor YAML (optional), and
-  `token`, the agent API token (optional, else the ensemble `api_token`, else
-  `RCE_API_TOKEN`). Any other key is a configuration error.
-- Each unit is one agent, matched by `camera_config.description`; a unit's `hw_id`,
-  if given, must be that agent's host. Agents not named by a unit are never
-  contacted. Without units, every agent is used, named by its description.
-- `preflight` sets up the agents and reads their status: an agent that does not
-  answer is `missing` and is left out of the session. An agent that still holds an
-  acquisition (`agent_state` not `idle`, e.g. left recording by a killed host
-  process) is `failed` with `agent_busy` (`agent_failed` for a dead acquisition
-  process), naming that acquisition's name, UUID and start; preflight does not end it.
-- `reset` ends whatever acquisition each agent holds (`Conductor.reset`, files saved)
-  and reports each camera `ready`, or `failed` if its agent could not reset. msw runs
-  it as `msw cameras reset --setup <setup>`.
-- `start` and `stop` run the conductor commands with `raise_on_failure=False` and
-  report each agent's `AgentResult` as that camera's `UnitResult`. A camera that fails
-  one step keeps that failure (with `step` and the agent's `error_code`) while the
-  others record. `stop` sends one stop and returns the same results on later calls.
-- The videos stay on the Pis: `files` is empty and `extra` names the host and the
-  acquisition path and UUID under the agent's data root.
-
 ---
 
 ## API token
@@ -199,11 +177,8 @@ agents:
         # in_pin: 23             # records edges from an external trigger; null disables
 ```
 
-`lgpio` uses the GPIO character device directly (no libgpiod needed):
-
-```bash
-pip install lgpio
-```
+`lgpio` uses the GPIO character device directly, without a daemon. The agent resolves
+`gpiochip: auto` or a chip label with `gpiodetect` from the `gpiod` package.
 
 > **RPi 5 note**: leave `gpiochip` to the agent; RP1 is gpiochip4 on early Pi 5 kernels and
 > gpiochip0 on current ones. `gpiodetect` on the Pi lists the chips.
@@ -212,17 +187,21 @@ pip install lgpio
 
 ## Output structure
 
-Each agent writes files named `{basename}.rce.{instance}.{timestamp}.{type}.{ext}`:
+Each agent writes files named `{basename}.rce.{instance}.{timestamp}.{type}`, with the
+session start as `YYYYmmddHHMMSS`, under `data_dir/acquisition_path` on its Pi:
 
 ```
 /data/recordings/experiment_001/
-├── session.rce.cam01.20260101_120000_000000.video.h264
-├── session.rce.cam01.20260101_120000_000000.ttl_out.npz
-├── session.rce.cam01.20260101_120000_000000.ttl_in.npz
-├── session.rce.cam02.20260101_120000_000000.video.h264
-├── session.rce.cam02.20260101_120000_000000.ttl_out.npz
-└── session.rce.cam02.20260101_120000_000000.ttl_in.npz
+├── experiment_001.rce.cam01.20260101120000.video.h264
+├── experiment_001.rce.cam01.20260101120000.ttl_out.npz
+├── experiment_001.rce.cam01.20260101120000.ttl_in.npz
+├── experiment_001.rce.cam02.20260101120000.video.h264
+├── experiment_001.rce.cam02.20260101120000.ttl_out.npz
+└── experiment_001.rce.cam02.20260101120000.ttl_in.npz
 ```
+
+`ttl_out` holds the sensor and monotonic timestamp of every frame, `ttl_in` the edges on the
+input pin. Copy the files from the Pis into one directory to read them.
 
 Load and validate a session from the acquisition machine:
 
@@ -238,7 +217,7 @@ qc.print_report()
 
 ## Deployment
 
-See [`deploy/`](https://github.com/MurineShiftWork/rpi-camera-ensemble/tree/main/deploy) for Ansible playbooks to provision Raspberry Pis (apt packages, Python venv, systemd service).
+See [`deploy/`](https://github.com/MurineShiftWork/rpi-camera-ensemble/tree/main/deploy) for the Ansible playbook that provisions the Pis (apt packages, a pinned release in its own venv, the systemd service, boot memory, post-install camera check), and [Operations](https://murineshiftwork.github.io/rpi-camera-ensemble/operations/) in the docs.
 
 ---
 

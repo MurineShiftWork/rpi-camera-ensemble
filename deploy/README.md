@@ -45,10 +45,10 @@ assets:
   copies it to the Pi, and the play checks its sha256 against the pin; with
   `rce_source: pypi` the Pi downloads it and pip checks the hash.
 
-The repository is private, so its release assets need a GitHub login. The control machine
-downloads them with `gh release download` (`rce_download: gh`, default): log in once with
-`gh auth login`, or export `GH_TOKEN` with read access to the repository. `rce_download: url`
-fetches plain HTTPS from `rce_release_url` instead, for a public mirror.
+The control machine downloads them with `gh release download` (`rce_download: gh`,
+default), which uses its GitHub CLI login (`gh auth login`, or `GH_TOKEN`).
+`rce_download: url` fetches the same files over plain HTTPS from `rce_release_url` (the
+GitHub release downloads by default, or a mirror) without a login.
 
 The control machine keeps the downloads in `deploy/.rce-cache/<version>/`. On the Pi, pip
 installs with `--require-hashes --no-deps`, so nothing is resolved at deploy time and a
@@ -154,7 +154,8 @@ boot). `-e verify_agent=false` skips the whole check.
 1. Checks the OS is 64-bit (arm64), the Python version and GPIO/camera interface availability
 2. Installs system packages (`gpiod`, `python3-picamera2`, `rpicam-apps`, and
    `python3-lgpio` on the lgpio path); `gpiod` brings the release's libgpiod (libgpiod2 on
-   bookworm, libgpiod3 on trixie) for the diagnostic tools
+   bookworm, libgpiod3 on trixie) and `gpiodetect`, which the agent uses to find the GPIO
+   header chip by label
 3. lgpio path (default): no system library or daemon (lgpio uses the GPIO character device
    directly); the service sets `LG_WD` to its runtime dir for lgpio's notify FIFO
 4. pigpio path (`-e ttl_library=pigpio`): builds v79 from source, deploys `pigpiod.service`

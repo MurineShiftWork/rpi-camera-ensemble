@@ -1,7 +1,6 @@
 """Public session loading API for RCE output directories.
 
-This mirrors ``murineshiftwork.readers.load_session``: pass a session
-directory, get back a structured, populated session object.
+Pass a session directory, get back a structured, populated session object.
 
 Usage:
     from rpi_camera_ensemble.readers import load_session

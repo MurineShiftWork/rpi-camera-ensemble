@@ -31,11 +31,15 @@ Working examples for common RCE usage patterns.
    rce-agent run --config agent.yaml
    ```
 
-2. Copy `configs/ensemble.yaml` to the acquisition machine, edit `api_url` entries, then:
-   ```python
-   from rpi_camera_ensemble.io import RCESession
-   # or use the conductor CLI:
-   # rce-conductor run --config ensemble.yaml --acquisition-path /data/exp --acquisition-name exp_001
+2. Copy `configs/ensemble.yaml` to the acquisition machine, edit the `api_url` entries, then:
+   ```bash
+   rce-conductor run --config ensemble.yaml --acquisition-path exp --acquisition-name exp_001 --duration 10
    ```
+   `--acquisition-path` is relative to each agent's `data_dir`.
+
+3. Copy the files from the Pis into one directory and load them with
+   `rpi_camera_ensemble.io.RCESession.from_directory(...)`.
+
+The documentation has a full tutorial: https://murineshiftwork.github.io/rpi-camera-ensemble/
 
 See `../deploy/` for Ansible-based fleet provisioning.

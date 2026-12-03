@@ -65,5 +65,5 @@ if __name__ == "__main__":
     # TODO: main entrypoint for agent process
     #  - start API in Thread
     #  - import AcquisitionProcess to use from API commands
-    # LOGIC: entrypoint like MSW keyboardinterrupt, api in thread, acq in process start/stop
+    # LOGIC: KeyboardInterrupt in the entrypoint, API in a thread, acquisition in a process
     # TODO: implement pruning of log dir after each acquisition to only keep n log files

@@ -190,80 +190,63 @@ monotonic_ts)` and `(kernel_ts, monotonic_ts, level, realtime_ns)`.
 
 `camera_config.backend: fake` replaces the sensor with a timer at
 `picamera2.framerate`. Everything else is the real code: the agent API, the
-acquisition process, the conductor and the msw backend. Each recorded frame calls
+acquisition process and the conductor. Each recorded frame calls
 the TTL-out callback and adds a row to the `ttl_out` timestamps (`sensor_ts` is the
 monotonic time of the tick). The video file holds one line per frame, not a video.
-The end-to-end tests in `tests/tests/test_integration` run on it with TTL off
-(`out_pin: null`, `in_pin: null`), since the test host has no GPIO.
+It is how the end-to-end tests run the whole system on a machine without camera or GPIO
+(with `out_pin: null` and `in_pin: null`), and a way to try a conductor setup before the
+cameras arrive:
+
+```yaml
+camera_config:
+  backend: fake
+  picamera2: {framerate: 30}
+  ttl: {out_pin: null, in_pin: null}
+```
 
 ## TTL sync backends
 
 Each agent can emit hardware TTL pulses to synchronise the camera frame timestamps
 with external recording systems. Two GPIO backends are supported:
 
-- **lgpio** (`LgpioTTLEmitter`) - uses the Linux chardev GPIO interface via the
-  `lgpio` library. Works on both RPi 4 and RPi 5. Recommended for new deployments.
-- **pigpio** (`PigpioTTLEmitter`) - uses the `pigpio` daemon with pre-built waveforms.
-  Legacy option; requires the pigpio daemon to be running on the RPi.
+- **lgpio** (`LgpioTTLEmitter`) uses the Linux GPIO character device through the
+  `lgpio` library. Works on Pi 4 and Pi 5, no daemon. The default.
+- **pigpio** (`PigpioTTLEmitter`) uses the `pigpiod` daemon with pre-built waveforms.
+  Legacy: unmaintained, not packaged for current Raspberry Pi OS and not working on a Pi 5.
 
-The backend is selected by the `ttl_library` field in the camera config
-(`"lgpio"` or `"pigpio"`). The `TTLEmitter` factory class returns the correct
-implementation at runtime and raises `ImportError` if the requested library is not
-installed.
+The library is `hardware.ttl_library` in the agent config, or `camera_config.ttl.library`
+in the ensemble to override it for a session. The `TTLEmitter` factory returns the
+implementation and raises `ImportError` if that library is not installed.
 
-## Integration with MSW (murineshiftwork)
+## Output files
 
-The `rce` camera backend (`msw.camera`) checks frames, not only the agents' replies. An open
-camera that delivers nothing (a ribbon or sensor fault) accepts `start_recording` and stops
-cleanly. So after the start the backend waits up to 10 s for every camera's first recorded
-frame, and a camera without one is a failed unit (`no_frames`, step `first_frame`): under
-msw's `camera_failure: raise` the run stops before it starts. At the stop, a camera whose
-status just before showed no frames or "no new frames" is reported failed (`no_frames`)
-instead of stopped.
+Every file of a run follows one pattern, built and parsed by `rpi_camera_ensemble.naming`:
 
-`preflight` also reads each agent's acquisition status and fails a camera whose agent is
-not `idle` (`agent_busy`; `agent_failed` for a dead acquisition process; an older agent
-without `agent_state` counts as busy while `running`). The error names the stale
-acquisition (name, UUID, start) and points to `msw cameras reset --setup <setup>`, which
-calls the backend's `reset()`: `Conductor.reset()`, one `UnitResult` per camera
-(`ready` once idle). Preflight never resets itself: the stale acquisition may belong to
-a session that is still running on this or another host.
-
-`start` leaves out every camera that failed the last preflight (the selftest included):
-under `camera_failure: continue` such a camera is sent no start command and is not waited
-on for a first frame, and its start result is its preflight failure. The stop still goes
-to every agent of the group. A new conductor (after `close`) drops the preflight result.
-
-Before that, `preflight` fails a camera whose agent lists no sensor in its
-`/agent/info` `capabilities.camera_models` (`no_camera`, step `camera_models`). The
-agent reads the sensors from the kernel's camera devices at its start, without opening
-the camera, so a disconnected or undetected sensor shows before any session at no cost.
-Cameras on the `fake` backend have no sensor and skip this check. Last, every camera
-still `ready` whose agent lists `acquisition_selftest` runs the camera selftest
-(`Conductor.selftest()`), and a camera that does not pass is failed at step `selftest`
-with the agent's `error_code`; one whose selftest could not be run at all is failed
-with `conductor_error`. Older agents without the feature get only the checks above.
-
-When used inside the murineshiftwork ecosystem, the conductor is typically started from
-a central session-control script. The pattern is:
-
-```python
-from rpi_camera_ensemble.config.conductor import ConductorConfig
-from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
-from rpi_camera_ensemble.conductor.conductor import Conductor
-
-conductor_cfg = ConductorConfig.from_yaml("conductor.yaml")
-ensemble_cfg = EnsembleAcquisitionConfig.from_yaml("ensemble.yaml")
-
-conductor = Conductor.from_acquisition_config(conductor_cfg, ensemble_cfg)
-
-with conductor:
-    conductor.initialize_acquisition("2026-06-14", "session_001")
-    conductor.start_recording()
-    # ... wait for recording duration ...
-    conductor.stop_acquisition()
+```
+{basename}.rce.{component}.{timestamp}.{filetype}
 ```
 
-`Conductor.from_acquisition_config` is a convenience factory that calls `start()` and
-`setup_agents()` in sequence, so the conductor is ready to accept acquisition commands
-immediately after construction.
+`basename` is the acquisition name (opaque; it may contain dots). `component` is
+`conductor` or the agent's `instance_name`. `timestamp` is the session start time
+(`YYYYmmddHHMMSS`), the same in every file of one run on every machine, so it tells runs
+apart: if an acquisition is restarted into the same directory, the reader takes the latest
+run (with a warning) and `run="YYYYmmddHHMMSS"` selects another.
+
+Each agent writes, under `data_dir/acquisition_path`:
+
+| File type | Written when | Contents |
+|---|---|---|
+| `video.h264` | always | Raw H.264 stream (no container; see the tutorial for conversion). |
+| `ttl_out.npz` | encoder `h264_ttl` | One row per encoded frame: `sensor_ts` (int64 ns, the sensor's frame timestamp) and `monotonic_ts` (int64 ns, the Pi's `CLOCK_MONOTONIC` in the frame callback). |
+| `ttl_in.npz` | `in_pin` set | One row per edge on the input pin: `timestamp` (float64 s, wall clock), `data` (level). Current files add `kernel_ts` (edge time from the GPIO driver, unit in `kernel_ts_unit`), `monotonic_ts` (int64 ns) and `anchor_start` / `anchor_stop` (realtime, monotonic and boottime ns read together at start and stop). |
+| `debug_ttl_tx.npz` | `out_pin` set | The emitter's own event log, for diagnosing pulse timing. |
+| `debug_acq_meta.yaml` | after warmup | Camera control values in effect, the full configs and the status. |
+| `ttl_out.partial`, `ttl_in.partial` | during a recording | Minute-by-minute checkpoints, removed after a clean stop (see [Timing files during a recording](#timing-files-during-a-recording)). |
+
+With `ConductorConfig.data_dir` set, the conductor writes `ensemble.yaml` (the ensemble
+config with the session UUID and start time) and `cfg.yaml` (its own config) under
+`data_dir/acquisition_path` on the acquisition machine. Copy the agent files next to them
+to read the whole session in one place.
+
+`kernel_ts` from pigpio is the daemon's 32-bit microsecond tick, stored as received: it
+wraps about every 72 minutes, so use `monotonic_ts` for long recordings.

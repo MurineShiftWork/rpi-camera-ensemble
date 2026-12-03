@@ -6,8 +6,10 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for the RPi Camera Ensemble project">
+        <meta name="description" content="Synchronised video acquisition across many Raspberry Pi cameras">
       
+      
+        <meta name="author" content="Lars B. Rollik">
       
       
       
@@ -16,7 +18,7 @@
         
       
       
-      <link rel="icon" href="/rpi-camera-ensemble/img/favicon.png">
+      <link rel="icon" href="/rpi-camera-ensemble/assets/images/favicon.png">
       <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
@@ -87,7 +89,8 @@
   <nav class="md-header__inner md-grid" aria-label="Header">
     <a href="/rpi-camera-ensemble/." title="RPi Camera Ensemble" class="md-header__button md-logo" aria-label="RPi Camera Ensemble" data-md-component="logo">
       
-  <img src="/rpi-camera-ensemble/img/icon-white.svg" alt="logo">
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 5h2v14H1zm4 0h2v14H5zm17 0H10a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1M11 17l2.5-3.15L15.29 16l2.5-3.22L21 17z"/></svg>
 
     </a>
     <label class="md-header__button md-icon" for="__drawer">
@@ -251,7 +254,7 @@
   
     
   
-  Getting Started
+  Getting started
 
       </a>
     </li>
@@ -263,14 +266,36 @@
   
   
   
+    
+    
+      <li class="md-tabs__item">
+        <a href="/rpi-camera-ensemble/tutorial/raspberry_pi/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Tutorial
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
     <li class="md-tabs__item">
-      <a href="/rpi-camera-ensemble/usage/" class="md-tabs__link">
+      <a href="/rpi-camera-ensemble/configuration/" class="md-tabs__link">
         
   
   
     
   
-  Usage
+  Configuration
 
       </a>
     </li>
@@ -301,20 +326,17 @@
   
   
   
-    
-    
-      <li class="md-tabs__item">
-        <a href="/rpi-camera-ensemble/tutorial/dependencies/" class="md-tabs__link">
-          
+    <li class="md-tabs__item">
+      <a href="/rpi-camera-ensemble/operations/" class="md-tabs__link">
+        
   
   
     
   
-  Tutorial
+  Operations
 
-        </a>
-      </li>
-    
+      </a>
+    </li>
   
 
       
@@ -330,7 +352,7 @@
   
     
   
-  API Reference
+  API reference
 
       </a>
     </li>
@@ -367,7 +389,8 @@
   <label class="md-nav__title" for="__drawer">
     <a href="/rpi-camera-ensemble/." title="RPi Camera Ensemble" class="md-nav__button md-logo" aria-label="RPi Camera Ensemble" data-md-component="logo">
       
-  <img src="/rpi-camera-ensemble/img/icon-white.svg" alt="logo">
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 5h2v14H1zm4 0h2v14H5zm17 0H10a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1M11 17l2.5-3.15L15.29 16l2.5-3.22L21 17z"/></svg>
 
     </a>
     RPi Camera Ensemble
@@ -428,7 +451,7 @@
   <span class="md-ellipsis">
     
   
-    Getting Started
+    Getting started
   
 
     
@@ -447,15 +470,164 @@
   
   
   
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tutorial
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Tutorial
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
-      <a href="/rpi-camera-ensemble/usage/" class="md-nav__link">
+      <a href="/rpi-camera-ensemble/tutorial/raspberry_pi/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Usage
+    Prepare a Raspberry Pi
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="/rpi-camera-ensemble/tutorial/first_recording/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Record with two cameras
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="/rpi-camera-ensemble/tutorial/session_reader/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Read and align a session
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="/rpi-camera-ensemble/configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
   
 
     
@@ -501,75 +673,15 @@
   
   
   
-    
-    
-      
-        
-      
-        
-      
-        
-      
-        
-      
-    
-    
-    
-      
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
-        
-          
-          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Tutorial
-  
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_5">
-            <span class="md-nav__icon md-icon"></span>
-            
-  
-    Tutorial
-  
-
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
     <li class="md-nav__item">
-      <a href="/rpi-camera-ensemble/tutorial/dependencies/" class="md-nav__link">
+      <a href="/rpi-camera-ensemble/operations/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Dependencies
+    Operations
   
 
     
@@ -578,98 +690,6 @@
   
 
       </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="/rpi-camera-ensemble/tutorial/rpi_camera_cli/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    RPi Camera CLI
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="/rpi-camera-ensemble/tutorial/rpi_config/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    RPi Config
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="/rpi-camera-ensemble/tutorial/session_reader/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Session Reader
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-          </ul>
-        </nav>
-      
     </li>
   
 
@@ -688,7 +708,7 @@
   <span class="md-ellipsis">
     
   
-    API Reference
+    API reference
   
 
     

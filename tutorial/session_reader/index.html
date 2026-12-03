@@ -6,28 +6,30 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for the RPi Camera Ensemble project">
+        <meta name="description" content="Synchronised video acquisition across many Raspberry Pi cameras">
       
+      
+        <meta name="author" content="Lars B. Rollik">
       
       
         <link rel="canonical" href="https://MurineShiftWork.github.io/rpi-camera-ensemble/tutorial/session_reader/">
       
       
-        <link rel="prev" href="../rpi_config/">
+        <link rel="prev" href="../first_recording/">
       
       
-        <link rel="next" href="../../api/">
+        <link rel="next" href="../../configuration/">
       
       
         
       
       
-      <link rel="icon" href="../../img/favicon.png">
+      <link rel="icon" href="../../assets/images/favicon.png">
       <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
-        <title>Session Reader - RPi Camera Ensemble</title>
+        <title>Read and align a session - RPi Camera Ensemble</title>
       
     
     
@@ -80,7 +82,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#session-reader" class="md-skip">
+        <a href="#read-and-align-a-session" class="md-skip">
           Skip to content
         </a>
       
@@ -98,7 +100,8 @@
   <nav class="md-header__inner md-grid" aria-label="Header">
     <a href="../.." title="RPi Camera Ensemble" class="md-header__button md-logo" aria-label="RPi Camera Ensemble" data-md-component="logo">
       
-  <img src="../../img/icon-white.svg" alt="logo">
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 5h2v14H1zm4 0h2v14H5zm17 0H10a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1M11 17l2.5-3.15L15.29 16l2.5-3.22L21 17z"/></svg>
 
     </a>
     <label class="md-header__button md-icon" for="__drawer">
@@ -115,7 +118,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Session Reader
+              Read and align a session
             
           </span>
         </div>
@@ -262,7 +265,7 @@
   
     
   
-  Getting Started
+  Getting started
 
       </a>
     </li>
@@ -273,15 +276,39 @@
   
   
   
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../raspberry_pi/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Tutorial
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
   
     <li class="md-tabs__item">
-      <a href="../../usage/" class="md-tabs__link">
+      <a href="../../configuration/" class="md-tabs__link">
         
   
   
     
   
-  Usage
+  Configuration
 
       </a>
     </li>
@@ -311,23 +338,18 @@
   
   
   
-    
   
-  
-    
-    
-      <li class="md-tabs__item md-tabs__item--active">
-        <a href="../dependencies/" class="md-tabs__link">
-          
+    <li class="md-tabs__item">
+      <a href="../../operations/" class="md-tabs__link">
+        
   
   
     
   
-  Tutorial
+  Operations
 
-        </a>
-      </li>
-    
+      </a>
+    </li>
   
 
       
@@ -343,7 +365,7 @@
   
     
   
-  API Reference
+  API reference
 
       </a>
     </li>
@@ -380,7 +402,8 @@
   <label class="md-nav__title" for="__drawer">
     <a href="../.." title="RPi Camera Ensemble" class="md-nav__button md-logo" aria-label="RPi Camera Ensemble" data-md-component="logo">
       
-  <img src="../../img/icon-white.svg" alt="logo">
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 5h2v14H1zm4 0h2v14H5zm17 0H10a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1M11 17l2.5-3.15L15.29 16l2.5-3.22L21 17z"/></svg>
 
     </a>
     RPi Camera Ensemble
@@ -441,7 +464,7 @@
   <span class="md-ellipsis">
     
   
-    Getting Started
+    Getting started
   
 
     
@@ -458,17 +481,284 @@
       
   
   
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tutorial
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Tutorial
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
   
   
     <li class="md-nav__item">
-      <a href="../../usage/" class="md-nav__link">
+      <a href="../raspberry_pi/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Usage
+    Prepare a Raspberry Pi
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../first_recording/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Record with two cameras
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Read and align a session
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Read and align a session
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#load" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Load
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-a-session-holds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a session holds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-the-quality" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check the quality
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#frames-and-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Frames and time
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#aligning-with-another-recording-system" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Aligning with another recording system
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#several-cameras" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Several cameras
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
   
 
     
@@ -512,82 +802,17 @@
       
   
   
-    
-  
-  
-  
-    
-    
-      
-        
-      
-        
-      
-        
-      
-        
-      
-    
-    
-    
-      
-        
-        
-      
-      
-    
-    
-    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
-        
-          
-          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Tutorial
-  
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_5">
-            <span class="md-nav__icon md-icon"></span>
-            
-  
-    Tutorial
-  
-
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
   
   
     <li class="md-nav__item">
-      <a href="../dependencies/" class="md-nav__link">
+      <a href="../../operations/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Dependencies
+    Operations
   
 
     
@@ -596,178 +821,6 @@
   
 
       </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../rpi_camera_cli/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    RPi Camera CLI
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../rpi_config/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    RPi Config
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-    
-  
-  
-  
-    <li class="md-nav__item md-nav__item--active">
-      
-      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
-      
-      
-        
-      
-      
-        <label class="md-nav__link md-nav__link--active" for="__toc">
-          
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Session Reader
-  
-
-    
-  </span>
-  
-  
-
-          <span class="md-nav__icon md-icon"></span>
-        </label>
-      
-      <a href="./" class="md-nav__link md-nav__link--active">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Session Reader
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-      
-        
-
-<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
-  
-  
-  
-    
-  
-  
-    <label class="md-nav__title" for="__toc">
-      <span class="md-nav__icon md-icon"></span>
-      Table of contents
-    </label>
-    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
-      
-        <li class="md-nav__item">
-  <a href="#loading-a-session" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Loading a session
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#inspecting-the-session" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Inspecting the session
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#validating-session-integrity" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Validating session integrity
-      
-    </span>
-  </a>
-  
-</li>
-      
-    </ul>
-  
-</nav>
-      
-    </li>
-  
-
-              
-            
-          </ul>
-        </nav>
-      
     </li>
   
 
@@ -786,7 +839,7 @@
   <span class="md-ellipsis">
     
   
-    API Reference
+    API reference
   
 
     
@@ -826,10 +879,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#loading-a-session" class="md-nav__link">
+  <a href="#load" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Loading a session
+        Load
       
     </span>
   </a>
@@ -837,10 +890,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#inspecting-the-session" class="md-nav__link">
+  <a href="#what-a-session-holds" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Inspecting the session
+        What a session holds
       
     </span>
   </a>
@@ -848,10 +901,43 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#validating-session-integrity" class="md-nav__link">
+  <a href="#check-the-quality" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Validating session integrity
+        Check the quality
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#frames-and-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Frames and time
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#aligning-with-another-recording-system" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Aligning with another recording system
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#several-cameras" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Several cameras
       
     </span>
   </a>
@@ -901,7 +987,7 @@
     
     
       <li class="md-path__item">
-        <a href="../dependencies/" class="md-path__link">
+        <a href="../raspberry_pi/" class="md-path__link">
           
   <span class="md-ellipsis">
     Tutorial
@@ -926,49 +1012,91 @@
   
 
 
-<h1 id="session-reader">Session Reader</h1>
-<p>After a recording, use <code>RCESession</code> to load and inspect the data from the acquisition machine.</p>
-<h2 id="loading-a-session">Loading a session</h2>
+<h1 id="read-and-align-a-session">Read and align a session</h1>
+<p>After a recording, collect the agent files (and the conductor's configs, if saved) into one
+directory, as in <a href="../first_recording/#6-collect-the-files">Record with two cameras</a>. The reader
+works on any machine; it needs only numpy and pydantic.</p>
+<h2 id="load">Load</h2>
 <pre><code class="language-python">from rpi_camera_ensemble.io import RCESession
 
-session = RCESession.from_directory(&quot;/data/recordings/experiment_001/&quot;)
+session = RCESession.from_directory(&quot;session/&quot;)
+print(session)            # runs, conductor files, agents
+print(session.summary())  # per file slot: present, loaded, error
 </code></pre>
-<p>Files are discovered by the <code>.rce.</code> namespace pattern. The prefix before <code>.rce.</code> is opaque: only the namespace and extension matter.</p>
-<p>Pass <code>load=False</code> to discover files without reading them into memory:</p>
-<pre><code class="language-python">session = RCESession.from_directory(&quot;/path/to/session&quot;, load=False)
+<p>Files are found by the <code>.rce.</code> part of their names; the acquisition name before it is
+opaque. If the directory holds several runs (an acquisition restarted into the same
+directory), the latest is read with a warning; <code>session.runs</code> lists them and
+<code>RCESession.from_directory(path, run="20260101120000")</code> selects one.
+<code>rpi_camera_ensemble.readers.load_session(path)</code> is the same call.</p>
+<p><code>load=False</code> only finds the files, without reading them:</p>
+<pre><code class="language-python">session = RCESession.from_directory(&quot;session/&quot;, load=False)
+session.agents[&quot;cam01&quot;].video_h264.available     # Path or None
 </code></pre>
-<h2 id="inspecting-the-session">Inspecting the session</h2>
-<pre><code class="language-python"># Per-agent data
-agent = session.agents[&quot;cam01&quot;]
-ttl_out = agent.ttl_out.loaded    # numpy structured array or None
-ttl_in  = agent.ttl_in.loaded
+<h2 id="what-a-session-holds">What a session holds</h2>
+<pre><code class="language-python">cam = session.agents[&quot;cam01&quot;]
+cam.ttl_out.loaded            # TTLData: per-frame timestamps
+cam.ttl_in.loaded             # TTLData: external edges
+cam.video_h264.available      # Path of the raw video
+cam.video_mp4.available       # Path of the converted video, if present
+cam.debug_acq_meta.available  # Path of the YAML with camera controls after warmup (not loaded)
+cam.debug_ttl_tx.loaded       # TTLData: the pulse emitter's event log
 
-# Conductor config (if present)
-ensemble_cfg = session.conductor.ensemble.loaded
-
-# Nested dict of present/loaded/error state per slot
-print(session.summary())
+session.conductor.ensemble.loaded   # dict: ensemble config with session UUID and start
+session.conductor.cfg.loaded        # dict: conductor config
 </code></pre>
-<h2 id="validating-session-integrity">Validating session integrity</h2>
-<pre><code class="language-python">from rpi_camera_ensemble.io import RCESession, validate_session
+<p>Each slot is an <code>RCEFile</code> with <code>available</code> (path), <code>loaded</code> (data), <code>error</code> (why loading
+failed) and <code>recovered</code> (true when the timing data came from the minute-by-minute
+checkpoint of a recording that did not stop cleanly; up to the last minute may be missing).</p>
+<h2 id="check-the-quality">Check the quality</h2>
+<pre><code class="language-python">from rpi_camera_ensemble.io import validate_session
 
-session = RCESession.from_directory(&quot;/data/recordings/experiment_001/&quot;)
 qc = validate_session(session)
 qc.print_report()
+qc.errors, qc.warnings                 # lists of messages
+qc.agents[&quot;cam01&quot;].n_dropped_frames    # per-camera AgentQC
 </code></pre>
-<p><code>validate_session</code> checks per agent:</p>
-<ul>
-<li>Frame count, effective fps, interval jitter, dropped frames</li>
-<li>H264 start-code header validity</li>
-<li>ffprobe video metadata (codec, resolution, duration): skipped if ffprobe is not installed</li>
-<li>TTL-in pulse count</li>
-</ul>
-<p>And cross-agent:</p>
-<ul>
-<li>TTL-in counts consistent across all agents</li>
-<li>Recording duration spread</li>
-</ul>
-<p><code>SessionQC.agents</code> is a dict of <code>AgentQC</code> dataclasses; <code>SessionQC.errors</code> and <code>.warnings</code> collect any issues found.</p>
+<p>Per camera it checks the frame count, effective frame rate against the configured one,
+interval jitter, the largest gap and estimated dropped frames, that sensor timestamps
+increase, the H.264 stream header, the TTL-in edge count and, if <code>ffprobe</code> is installed, the
+video's codec, resolution and duration. Across cameras it compares TTL-in counts and the
+spread of recording durations.</p>
+<h2 id="frames-and-time">Frames and time</h2>
+<p><code>ttl_out</code> has one row per encoded frame, in video order:</p>
+<pre><code class="language-python">import numpy as np
+
+ttl = session.agents[&quot;cam01&quot;].ttl_out.loaded
+sensor_ns = ttl.sensor_ts        # int64 ns, sensor clock: use for frame intervals
+mono_ns = ttl.monotonic_ts       # int64 ns, the Pi's CLOCK_MONOTONIC at the frame callback
+
+t_s = (sensor_ns - sensor_ns[0]) / 1e9         # frame times from the first frame
+fps = 1 / np.median(np.diff(t_s))
+</code></pre>
+<p>Frame <code>i</code> of the video is row <code>i</code>. The sensor timestamp is the most precise frame time; the
+monotonic time puts frames on the same clock as the TTL-in edges of that Pi.</p>
+<h2 id="aligning-with-another-recording-system">Aligning with another recording system</h2>
+<p>With the default <code>h264_ttl</code> encoder each frame also drives a pulse on the output pin. A
+system that records those pulses (a DAQ, an ephys system) sees the k-th pulse for frame k,
+provided it was recording before <code>start_recording</code>. Its own clock then maps onto frames
+directly: pulse k at its time <code>T_k</code> is frame k.</p>
+<p>The other direction uses the input pin: pulses from the other system (a trial start, a
+sync train) arrive as edges in <code>ttl_in</code> on the Pi's clock, and each lands between two frames:</p>
+<pre><code class="language-python">edges = session.agents[&quot;cam01&quot;].ttl_in.loaded
+rising = edges.data == 1
+edge_mono = edges.monotonic_ts[rising]           # current files; see below for older ones
+
+frame_of_edge = np.searchsorted(mono_ns, edge_mono) - 1   # last frame before each edge
+</code></pre>
+<p><code>ttl_in.timestamp</code> (float seconds, wall clock) is in every file; <code>monotonic_ts</code> and
+<code>kernel_ts</code> (edge time from the GPIO driver) were added later. With lgpio, <code>kernel_ts</code> is in
+nanoseconds; with pigpio it is a 32-bit microsecond tick that wraps about every 72 minutes,
+so use <code>monotonic_ts</code> for long recordings. <code>anchor_start</code> and <code>anchor_stop</code> hold the
+realtime, monotonic and boottime clocks read together at start and stop, for converting
+between them.</p>
+<h2 id="several-cameras">Several cameras</h2>
+<p>Each Pi has its own clock, so compare cameras through a shared signal rather than through
+their timestamps: feed the same sync train into every Pi's input pin and align each camera
+to it, or record every Pi's output pulses on one external system. <code>validate_session</code>
+reports whether all cameras saw the same number of TTL-in edges.</p>
 
 
 
@@ -1006,7 +1134,7 @@ qc.print_report()
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../rpi_config/" class="md-footer__link md-footer__link--prev" aria-label="Previous: RPi Config">
+          <a href="../first_recording/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Record with two cameras">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -1016,20 +1144,20 @@ qc.print_report()
                 Previous
               </span>
               <div class="md-ellipsis">
-                RPi Config
+                Record with two cameras
               </div>
             </div>
           </a>
         
         
           
-          <a href="../../api/" class="md-footer__link md-footer__link--next" aria-label="Next: API Reference">
+          <a href="../../configuration/" class="md-footer__link md-footer__link--next" aria-label="Next: Configuration">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                API Reference
+                Configuration
               </div>
             </div>
             <div class="md-footer__button md-icon">

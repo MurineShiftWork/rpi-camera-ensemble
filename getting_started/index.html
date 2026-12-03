@@ -6,8 +6,10 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for the RPi Camera Ensemble project">
+        <meta name="description" content="Synchronised video acquisition across many Raspberry Pi cameras">
       
+      
+        <meta name="author" content="Lars B. Rollik">
       
       
         <link rel="canonical" href="https://MurineShiftWork.github.io/rpi-camera-ensemble/getting_started/">
@@ -16,18 +18,18 @@
         <link rel="prev" href="..">
       
       
-        <link rel="next" href="../usage/">
+        <link rel="next" href="../tutorial/raspberry_pi/">
       
       
         
       
       
-      <link rel="icon" href="../img/favicon.png">
+      <link rel="icon" href="../assets/images/favicon.png">
       <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
-        <title>Getting Started - RPi Camera Ensemble</title>
+        <title>Getting started - RPi Camera Ensemble</title>
       
     
     
@@ -98,7 +100,8 @@
   <nav class="md-header__inner md-grid" aria-label="Header">
     <a href=".." title="RPi Camera Ensemble" class="md-header__button md-logo" aria-label="RPi Camera Ensemble" data-md-component="logo">
       
-  <img src="../img/icon-white.svg" alt="logo">
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 5h2v14H1zm4 0h2v14H5zm17 0H10a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1M11 17l2.5-3.15L15.29 16l2.5-3.22L21 17z"/></svg>
 
     </a>
     <label class="md-header__button md-icon" for="__drawer">
@@ -115,7 +118,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Getting Started
+              Getting started
             
           </span>
         </div>
@@ -264,7 +267,7 @@
   
     
   
-  Getting Started
+  Getting started
 
       </a>
     </li>
@@ -276,14 +279,36 @@
   
   
   
+    
+    
+      <li class="md-tabs__item">
+        <a href="../tutorial/raspberry_pi/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Tutorial
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
     <li class="md-tabs__item">
-      <a href="../usage/" class="md-tabs__link">
+      <a href="../configuration/" class="md-tabs__link">
         
   
   
     
   
-  Usage
+  Configuration
 
       </a>
     </li>
@@ -314,20 +339,17 @@
   
   
   
-    
-    
-      <li class="md-tabs__item">
-        <a href="../tutorial/dependencies/" class="md-tabs__link">
-          
+    <li class="md-tabs__item">
+      <a href="../operations/" class="md-tabs__link">
+        
   
   
     
   
-  Tutorial
+  Operations
 
-        </a>
-      </li>
-    
+      </a>
+    </li>
   
 
       
@@ -343,7 +365,7 @@
   
     
   
-  API Reference
+  API reference
 
       </a>
     </li>
@@ -380,7 +402,8 @@
   <label class="md-nav__title" for="__drawer">
     <a href=".." title="RPi Camera Ensemble" class="md-nav__button md-logo" aria-label="RPi Camera Ensemble" data-md-component="logo">
       
-  <img src="../img/icon-white.svg" alt="logo">
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 5h2v14H1zm4 0h2v14H5zm17 0H10a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1M11 17l2.5-3.15L15.29 16l2.5-3.22L21 17z"/></svg>
 
     </a>
     RPi Camera Ensemble
@@ -450,7 +473,7 @@
   <span class="md-ellipsis">
     
   
-    Getting Started
+    Getting started
   
 
     
@@ -468,7 +491,7 @@
   <span class="md-ellipsis">
     
   
-    Getting Started
+    Getting started
   
 
     
@@ -494,60 +517,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#installation" class="md-nav__link">
+  <a href="#requirements" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Installation
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Installation">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#on-the-acquisition-machine-conductor" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        On the acquisition machine (Conductor)
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#on-each-raspberry-pi-agent" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        On each Raspberry Pi (Agent)
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#install-from-source" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Install from source
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#network-prerequisites" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Network prerequisites
+        Requirements
       
     </span>
   </a>
@@ -555,60 +528,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#setting-up-an-agent-on-each-raspberry-pi" class="md-nav__link">
+  <a href="#install-on-each-raspberry-pi-agent" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Setting up an Agent on each Raspberry Pi
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Setting up an Agent on each Raspberry Pi">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#create-an-agent-config-file" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Create an agent config file
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#validate-the-config" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Validate the config
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#start-the-agent" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Start the agent
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#creating-an-ensemble-config-on-the-conductor" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Creating an Ensemble config on the Conductor
+        Install on each Raspberry Pi (agent)
       
     </span>
   </a>
@@ -616,41 +539,68 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#starting-and-stopping-acquisition" class="md-nav__link">
+  <a href="#install-on-the-acquisition-machine-conductor" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Starting and stopping acquisition
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Starting and stopping acquisition">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#python-api" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Python API
+        Install on the acquisition machine (conductor)
       
     </span>
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
-  <a href="#cli" class="md-nav__link">
+      
+        <li class="md-nav__item">
+  <a href="#configure-and-start-an-agent" class="md-nav__link">
     <span class="md-ellipsis">
       
-        CLI
+        Configure and start an agent
       
     </span>
   </a>
   
 </li>
-        
-      </ul>
-    </nav>
+      
+        <li class="md-nav__item">
+  <a href="#describe-the-ensemble" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Describe the ensemble
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-the-cameras" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check the cameras
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#record" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Record
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#find-the-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Find the files
+      
+    </span>
+  </a>
   
 </li>
       
@@ -668,15 +618,164 @@
   
   
   
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tutorial
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Tutorial
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
-      <a href="../usage/" class="md-nav__link">
+      <a href="../tutorial/raspberry_pi/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Usage
+    Prepare a Raspberry Pi
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/first_recording/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Record with two cameras
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/session_reader/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Read and align a session
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
   
 
     
@@ -722,75 +821,15 @@
   
   
   
-    
-    
-      
-        
-      
-        
-      
-        
-      
-        
-      
-    
-    
-    
-      
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
-        
-          
-          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Tutorial
-  
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_5">
-            <span class="md-nav__icon md-icon"></span>
-            
-  
-    Tutorial
-  
-
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
     <li class="md-nav__item">
-      <a href="../tutorial/dependencies/" class="md-nav__link">
+      <a href="../operations/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Dependencies
+    Operations
   
 
     
@@ -799,98 +838,6 @@
   
 
       </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../tutorial/rpi_camera_cli/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    RPi Camera CLI
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../tutorial/rpi_config/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    RPi Config
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../tutorial/session_reader/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Session Reader
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-          </ul>
-        </nav>
-      
     </li>
   
 
@@ -909,7 +856,7 @@
   <span class="md-ellipsis">
     
   
-    API Reference
+    API reference
   
 
     
@@ -949,60 +896,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#installation" class="md-nav__link">
+  <a href="#requirements" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Installation
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Installation">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#on-the-acquisition-machine-conductor" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        On the acquisition machine (Conductor)
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#on-each-raspberry-pi-agent" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        On each Raspberry Pi (Agent)
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#install-from-source" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Install from source
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#network-prerequisites" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Network prerequisites
+        Requirements
       
     </span>
   </a>
@@ -1010,60 +907,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#setting-up-an-agent-on-each-raspberry-pi" class="md-nav__link">
+  <a href="#install-on-each-raspberry-pi-agent" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Setting up an Agent on each Raspberry Pi
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Setting up an Agent on each Raspberry Pi">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#create-an-agent-config-file" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Create an agent config file
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#validate-the-config" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Validate the config
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#start-the-agent" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Start the agent
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#creating-an-ensemble-config-on-the-conductor" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Creating an Ensemble config on the Conductor
+        Install on each Raspberry Pi (agent)
       
     </span>
   </a>
@@ -1071,41 +918,68 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#starting-and-stopping-acquisition" class="md-nav__link">
+  <a href="#install-on-the-acquisition-machine-conductor" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Starting and stopping acquisition
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Starting and stopping acquisition">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#python-api" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Python API
+        Install on the acquisition machine (conductor)
       
     </span>
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
-  <a href="#cli" class="md-nav__link">
+      
+        <li class="md-nav__item">
+  <a href="#configure-and-start-an-agent" class="md-nav__link">
     <span class="md-ellipsis">
       
-        CLI
+        Configure and start an agent
       
     </span>
   </a>
   
 </li>
-        
-      </ul>
-    </nav>
+      
+        <li class="md-nav__item">
+  <a href="#describe-the-ensemble" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Describe the ensemble
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-the-cameras" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check the cameras
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#record" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Record
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#find-the-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Find the files
+      
+    </span>
+  </a>
   
 </li>
       
@@ -1137,134 +1011,133 @@
   
 
 
-<h1 id="getting-started">Getting Started</h1>
-<h2 id="installation">Installation</h2>
-<h3 id="on-the-acquisition-machine-conductor">On the acquisition machine (Conductor)</h3>
-<p>The Conductor runs on any machine that can reach the Raspberry Pis over the network.
-Only the <code>conductor</code> extra is required:</p>
+<h1 id="getting-started">Getting started</h1>
+<p>This page takes you from nothing to a first recording with one or more cameras. For a Pi
+that has never had a camera attached, start with
+<a href="../tutorial/raspberry_pi/">Prepare a Raspberry Pi</a>. For many Pis, the
+<a href="../operations/#deployment">Ansible deployment</a> does all of the Pi-side steps below.</p>
+<h2 id="requirements">Requirements</h2>
+<ul>
+<li>Raspberry Pi 4 or 5 with a CSI camera, 64-bit Raspberry Pi OS (Bookworm or Trixie).</li>
+<li>An acquisition machine (Linux, macOS or Windows) that reaches every Pi over the network.</li>
+<li>Python 3.11 or later on both.</li>
+</ul>
+<h2 id="install-on-each-raspberry-pi-agent">Install on each Raspberry Pi (agent)</h2>
+<p><code>picamera2</code> is built against the system's <code>libcamera</code> and numpy and cannot be installed
+reliably with pip, so it comes from apt and the virtual environment sees the system
+packages:</p>
+<pre><code class="language-bash">sudo apt install -y python3-picamera2 python3-lgpio gpiod rpicam-apps
+python3 -m venv --system-site-packages ~/rce-venv
+~/rce-venv/bin/pip install &quot;rpi-camera-ensemble[agent,lgpio]&quot;
+</code></pre>
+<p><code>gpiod</code> provides <code>gpiodetect</code>, which the agent uses to find the GPIO header chip by its
+label when it starts. Check the camera with <code>rpicam-hello --list-cameras</code> before going on.</p>
+<h2 id="install-on-the-acquisition-machine-conductor">Install on the acquisition machine (conductor)</h2>
 <pre><code class="language-bash">pip install &quot;rpi-camera-ensemble[conductor]&quot;
 </code></pre>
-<h3 id="on-each-raspberry-pi-agent">On each Raspberry Pi (Agent)</h3>
-<p>Install the <code>agent</code> and <code>lgpio</code> extras.
-<code>lgpio</code> is the recommended GPIO library for both RPi 4 and RPi 5:</p>
-<pre><code class="language-bash">pip install &quot;rpi-camera-ensemble[agent,lgpio]&quot;
-</code></pre>
-<p><code>picamera2</code> must be installed as a system package on the Pi because it depends on
-<code>libcamera</code> and cannot be installed via pip alone:</p>
-<pre><code class="language-bash">sudo apt install -y python3-picamera2 gpiod
-</code></pre>
-<blockquote>
-<p><strong>RPi 5 note:</strong> the GPIO subsystem changed in RPi 5. Use <code>lgpio</code> (not <code>pigpio</code>). The agent
-finds the header GPIO chip by label (<code>pinctrl-rp1</code>) when it starts.</p>
-</blockquote>
-<h3 id="install-from-source">Install from source</h3>
-<pre><code class="language-bash">git clone https://github.com/MurineShiftWork/rpi-camera-ensemble.git
-cd rpi-camera-ensemble
-pip install -e &quot;.[agent,lgpio,conductor,dev]&quot;
-</code></pre>
-<hr />
-<h2 id="network-prerequisites">Network prerequisites</h2>
-<p>The Conductor communicates with each Agent over HTTP. Before starting:</p>
-<ol>
-<li>All Raspberry Pis must be reachable from the acquisition machine on the
-   configured port (default: <strong>8876</strong>).</li>
-<li>Assign static IP addresses to each Pi (via your router or <code>/etc/dhcpcd.conf</code>).</li>
-<li>Confirm reachability with a quick ping or <code>curl</code>:</li>
-</ol>
-<pre><code class="language-bash">curl http://192.0.2.10:8876/api/v1/agent/status
-</code></pre>
-<hr />
-<h2 id="setting-up-an-agent-on-each-raspberry-pi">Setting up an Agent on each Raspberry Pi</h2>
-<h3 id="create-an-agent-config-file">Create an agent config file</h3>
-<p>Generate a template with default values:</p>
+<h2 id="configure-and-start-an-agent">Configure and start an agent</h2>
+<p>Write a template with every field at its default, then edit it:</p>
 <pre><code class="language-bash">rce-agent config --to-template agent.yaml
 </code></pre>
-<p>Edit the key fields:</p>
-<pre><code class="language-yaml">instance_name: rpi-01       # unique name across the ensemble
+<p>The fields that matter first:</p>
+<pre><code class="language-yaml">instance_name: cam01        # unique in the ensemble; part of every file name
 api_host: 0.0.0.0
 api_port: 8876
-data_dir: /data/recordings
-log_dir: /data/logs
+api_token: null             # set one, or export RCE_API_TOKEN (see Operations)
+data_dir: /data             # recordings go below this directory
+log_dir: /home/pi/rce_log
+hardware:
+  gpiochip: auto            # find the header GPIO chip by label
+  ttl_library: lgpio
+  ttl_out_pin: 25           # BCM GPIO numbers; null disables the line
+  ttl_in_pin: 23
 </code></pre>
-<h3 id="validate-the-config">Validate the config</h3>
+<p>Check it and start the agent:</p>
 <pre><code class="language-bash">rce-agent config --validate agent.yaml
+rce-agent run --config agent.yaml
 </code></pre>
-<h3 id="start-the-agent">Start the agent</h3>
-<pre><code class="language-bash">rce-agent run --config agent.yaml
+<p>From the acquisition machine, the agent should now answer:</p>
+<pre><code class="language-bash">curl http://cam01.local:8876/api/v1/agent/info
 </code></pre>
-<p>The agent starts a FastAPI server and waits for instructions from the Conductor.
-For unattended deployment, run it as a systemd service (see <code>deploy/</code>).</p>
-<hr />
-<h2 id="creating-an-ensemble-config-on-the-conductor">Creating an Ensemble config on the Conductor</h2>
-<p>The ensemble config (<code>ensemble.yaml</code>) lists every agent and its camera settings.
-Generate a minimal template:</p>
-<pre><code class="language-bash">rce-conductor config --to-template ensemble.yaml
-</code></pre>
-<p>A minimal ensemble with two cameras:</p>
-<pre><code class="language-yaml">settings:
-  max_recording_duration_sec: 10800.0   # 3 hours hard limit
-
+<p>The interactive API documentation is at <code>http://cam01.local:8876/api/v1/docs</code>.</p>
+<h2 id="describe-the-ensemble">Describe the ensemble</h2>
+<p>The ensemble config lives on the acquisition machine and lists every agent and its camera
+settings. <code>rce-conductor config --to-template ensemble.yaml</code> writes a full template; a
+minimal one for two cameras:</p>
+<pre><code class="language-yaml">schema_version: 1
+settings:
+  max_recording_duration_sec: 3600     # each agent stops itself after this
 agents:
-  rpi-01:
-    api_url: http://192.0.2.10:8876
+  cam01:
+    api_url: http://cam01.local:8876
     camera_config:
-      ttl:
-        # library, gpiochip, out_pin and in_pin come from the agent config
-        # (hardware:); set one here only to override it for this session
-        out_duration_us: 1000
-
-  rpi-02:
-    api_url: http://192.0.2.11:8876
+      picamera2:
+        resolution: [1280, 960]
+        framerate: 30
+  cam02:
+    api_url: http://cam02.local:8876
     camera_config:
-      ttl:
-        out_pin: 24        # override: BCM GPIO number
-        out_duration_us: 1000
+      picamera2:
+        resolution: [1280, 960]
+        framerate: 30
 </code></pre>
-<hr />
-<h2 id="starting-and-stopping-acquisition">Starting and stopping acquisition</h2>
-<h3 id="python-api">Python API</h3>
+<p>Everything not set takes its default; <a href="../configuration/">Configuration</a> lists all fields.
+The TTL pins come from each agent's <code>hardware</code> section unless an entry overrides them.
+Check the file with <code>rce-conductor config --validate ensemble.yaml</code>.</p>
+<h2 id="check-the-cameras">Check the cameras</h2>
+<pre><code class="language-bash">rce-conductor selftest --config ensemble.yaml
+</code></pre>
+<p>Each camera takes a burst of frames without recording, writing files or pulsing the sync
+line, and the command prints one line per agent:</p>
+<pre><code>cam01: ok (10/10 frames, 29.9 fps)
+cam02: ok (10/10 frames, 30 fps)
+</code></pre>
+<p>It exits with status 1 if any camera failed.</p>
+<h2 id="record">Record</h2>
+<p>From the shell, a 60-second recording (omit <code>--duration</code> to record until Ctrl+C):</p>
+<pre><code class="language-bash">rce-conductor run --config ensemble.yaml \
+    --acquisition-path experiment_001 --acquisition-name session_01 --duration 60
+</code></pre>
+<p>The same from Python:</p>
 <pre><code class="language-python">from rpi_camera_ensemble.conductor.conductor import Conductor
 from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
 from rpi_camera_ensemble.config.conductor import ConductorConfig
 
 ensemble_cfg = EnsembleAcquisitionConfig.from_yaml(&quot;ensemble.yaml&quot;)
-conductor_cfg = ConductorConfig(log_dir=&quot;/data/logs/conductor&quot;)
+conductor_cfg = ConductorConfig(data_dir=&quot;/data/conductor&quot;)   # keeps a copy of the configs
 
 with Conductor(config=conductor_cfg, ensemble_config=ensemble_cfg) as conductor:
-    conductor.setup_agents()   # verify all agents are reachable
-
+    conductor.setup_agents()                 # checks every agent; leaves out failures
     conductor.initialize_acquisition(
-        acquisition_path=&quot;experiment_001&quot;,
-        acquisition_name=&quot;session_01&quot;,
+        acquisition_path=&quot;experiment_001&quot;,   # relative to each agent's data_dir
+        acquisition_name=&quot;session_01&quot;,       # first part of every file name
     )
-
-    conductor.start_preview()    # let auto-exposure settle (~2 s warmup)
-    conductor.start_recording()  # begin recording on all cameras
-
-    input(&quot;Press Enter to stop...&quot;)
-
+    conductor.start_preview()                # auto exposure settles (2 s minimum)
+    conductor.start_recording()
+    input(&quot;Recording. Press Enter to stop.&quot;)
     conductor.stop_acquisition()
-# context manager calls conductor.stop() on exit
+# leaving the block stops the conductor (and the session, if no stop was sent)
 </code></pre>
-<h3 id="cli">CLI</h3>
-<p>Run a timed 60-second acquisition:</p>
-<pre><code class="language-bash">rce-conductor run \
-    --config ensemble.yaml \
-    --acquisition-path experiment_001 \
-    --acquisition-name session_01 \
-    --duration 60
+<p>Every command raises <code>EnsembleError</code> if it failed on any agent; pass
+<code>raise_on_failure=False</code> to get the per-agent results instead (see
+<a href="../concepts/#failures">Failures</a>).</p>
+<h2 id="find-the-files">Find the files</h2>
+<p>Each Pi writes its files under <code>data_dir/acquisition_path</code>:</p>
+<pre><code>/data/experiment_001/
+  session_01.rce.cam01.20260101120000.video.h264
+  session_01.rce.cam01.20260101120000.ttl_out.npz
+  session_01.rce.cam01.20260101120000.ttl_in.npz
+  session_01.rce.cam01.20260101120000.debug_acq_meta.yaml
+  session_01.rce.cam01.20260101120000.debug_ttl_tx.npz
 </code></pre>
-<p>Run until Ctrl+C:</p>
-<pre><code class="language-bash">rce-conductor run \
-    --config ensemble.yaml \
-    --acquisition-path experiment_001 \
-    --acquisition-name session_01
-</code></pre>
-<p>Skip the preview warmup (useful for fast iteration during testing):</p>
-<pre><code class="language-bash">rce-conductor run --config ensemble.yaml \
-    --acquisition-path test --acquisition-name quick \
-    --no-preview --duration 5
-</code></pre>
+<p><a href="../concepts/#output-files">Output files</a> says what each one holds.</p>
+<p>The videos stay on the Pis; copy them to where you analyse them, for example with
+<code>rsync -a pi@cam01.local:/data/experiment_001/ experiment_001/</code>. With <code>data_dir</code> set in
+<code>ConductorConfig</code>, the conductor writes its own config and the full ensemble config with the
+session UUID to <code>data_dir/acquisition_path</code> on the acquisition machine. <code>rce-conductor run</code>
+does not set it, so it keeps only its log.</p>
+<p><a href="../tutorial/session_reader/">Read and align a session</a> shows how to load and check the
+result.</p>
 
 
 
@@ -1319,13 +1192,13 @@ with Conductor(config=conductor_cfg, ensemble_config=ensemble_cfg) as conductor:
         
         
           
-          <a href="../usage/" class="md-footer__link md-footer__link--next" aria-label="Next: Usage">
+          <a href="../tutorial/raspberry_pi/" class="md-footer__link md-footer__link--next" aria-label="Next: Prepare a Raspberry Pi">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Usage
+                Prepare a Raspberry Pi
               </div>
             </div>
             <div class="md-footer__button md-icon">

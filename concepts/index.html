@@ -6,23 +6,25 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Documentation for the RPi Camera Ensemble project">
+        <meta name="description" content="Synchronised video acquisition across many Raspberry Pi cameras">
       
+      
+        <meta name="author" content="Lars B. Rollik">
       
       
         <link rel="canonical" href="https://MurineShiftWork.github.io/rpi-camera-ensemble/concepts/">
       
       
-        <link rel="prev" href="../usage/">
+        <link rel="prev" href="../configuration/">
       
       
-        <link rel="next" href="../tutorial/dependencies/">
+        <link rel="next" href="../operations/">
       
       
         
       
       
-      <link rel="icon" href="../img/favicon.png">
+      <link rel="icon" href="../assets/images/favicon.png">
       <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
@@ -98,7 +100,8 @@
   <nav class="md-header__inner md-grid" aria-label="Header">
     <a href=".." title="RPi Camera Ensemble" class="md-header__button md-logo" aria-label="RPi Camera Ensemble" data-md-component="logo">
       
-  <img src="../img/icon-white.svg" alt="logo">
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 5h2v14H1zm4 0h2v14H5zm17 0H10a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1M11 17l2.5-3.15L15.29 16l2.5-3.22L21 17z"/></svg>
 
     </a>
     <label class="md-header__button md-icon" for="__drawer">
@@ -262,7 +265,7 @@
   
     
   
-  Getting Started
+  Getting started
 
       </a>
     </li>
@@ -274,14 +277,36 @@
   
   
   
+    
+    
+      <li class="md-tabs__item">
+        <a href="../tutorial/raspberry_pi/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Tutorial
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
     <li class="md-tabs__item">
-      <a href="../usage/" class="md-tabs__link">
+      <a href="../configuration/" class="md-tabs__link">
         
   
   
     
   
-  Usage
+  Configuration
 
       </a>
     </li>
@@ -314,20 +339,17 @@
   
   
   
-    
-    
-      <li class="md-tabs__item">
-        <a href="../tutorial/dependencies/" class="md-tabs__link">
-          
+    <li class="md-tabs__item">
+      <a href="../operations/" class="md-tabs__link">
+        
   
   
     
   
-  Tutorial
+  Operations
 
-        </a>
-      </li>
-    
+      </a>
+    </li>
   
 
       
@@ -343,7 +365,7 @@
   
     
   
-  API Reference
+  API reference
 
       </a>
     </li>
@@ -380,7 +402,8 @@
   <label class="md-nav__title" for="__drawer">
     <a href=".." title="RPi Camera Ensemble" class="md-nav__button md-logo" aria-label="RPi Camera Ensemble" data-md-component="logo">
       
-  <img src="../img/icon-white.svg" alt="logo">
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 5h2v14H1zm4 0h2v14H5zm17 0H10a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1M11 17l2.5-3.15L15.29 16l2.5-3.22L21 17z"/></svg>
 
     </a>
     RPi Camera Ensemble
@@ -441,7 +464,7 @@
   <span class="md-ellipsis">
     
   
-    Getting Started
+    Getting started
   
 
     
@@ -460,15 +483,164 @@
   
   
   
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tutorial
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Tutorial
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
-      <a href="../usage/" class="md-nav__link">
+      <a href="../tutorial/raspberry_pi/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Usage
+    Prepare a Raspberry Pi
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/first_recording/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Record with two cameras
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/session_reader/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Read and align a session
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
   
 
     
@@ -642,10 +814,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#integration-with-msw-murineshiftwork" class="md-nav__link">
+  <a href="#output-files" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Integration with MSW (murineshiftwork)
+        Output files
       
     </span>
   </a>
@@ -666,75 +838,15 @@
   
   
   
-    
-    
-      
-        
-      
-        
-      
-        
-      
-        
-      
-    
-    
-    
-      
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
-        
-          
-          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Tutorial
-  
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_5">
-            <span class="md-nav__icon md-icon"></span>
-            
-  
-    Tutorial
-  
-
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
     <li class="md-nav__item">
-      <a href="../tutorial/dependencies/" class="md-nav__link">
+      <a href="../operations/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Dependencies
+    Operations
   
 
     
@@ -743,98 +855,6 @@
   
 
       </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../tutorial/rpi_camera_cli/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    RPi Camera CLI
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../tutorial/rpi_config/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    RPi Config
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../tutorial/session_reader/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Session Reader
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-          </ul>
-        </nav>
-      
     </li>
   
 
@@ -853,7 +873,7 @@
   <span class="md-ellipsis">
     
   
-    API Reference
+    API reference
   
 
     
@@ -987,10 +1007,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#integration-with-msw-murineshiftwork" class="md-nav__link">
+  <a href="#output-files" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Integration with MSW (murineshiftwork)
+        Output files
       
     </span>
   </a>
@@ -1244,72 +1264,86 @@ monotonic_ts)</code> and <code>(kernel_ts, monotonic_ts, level, realtime_ns)</co
 <h2 id="fake-camera">Fake camera</h2>
 <p><code>camera_config.backend: fake</code> replaces the sensor with a timer at
 <code>picamera2.framerate</code>. Everything else is the real code: the agent API, the
-acquisition process, the conductor and the msw backend. Each recorded frame calls
+acquisition process and the conductor. Each recorded frame calls
 the TTL-out callback and adds a row to the <code>ttl_out</code> timestamps (<code>sensor_ts</code> is the
 monotonic time of the tick). The video file holds one line per frame, not a video.
-The end-to-end tests in <code>tests/tests/test_integration</code> run on it with TTL off
-(<code>out_pin: null</code>, <code>in_pin: null</code>), since the test host has no GPIO.</p>
+It is how the end-to-end tests run the whole system on a machine without camera or GPIO
+(with <code>out_pin: null</code> and <code>in_pin: null</code>), and a way to try a conductor setup before the
+cameras arrive:</p>
+<pre><code class="language-yaml">camera_config:
+  backend: fake
+  picamera2: {framerate: 30}
+  ttl: {out_pin: null, in_pin: null}
+</code></pre>
 <h2 id="ttl-sync-backends">TTL sync backends</h2>
 <p>Each agent can emit hardware TTL pulses to synchronise the camera frame timestamps
 with external recording systems. Two GPIO backends are supported:</p>
 <ul>
-<li><strong>lgpio</strong> (<code>LgpioTTLEmitter</code>) - uses the Linux chardev GPIO interface via the
-  <code>lgpio</code> library. Works on both RPi 4 and RPi 5. Recommended for new deployments.</li>
-<li><strong>pigpio</strong> (<code>PigpioTTLEmitter</code>) - uses the <code>pigpio</code> daemon with pre-built waveforms.
-  Legacy option; requires the pigpio daemon to be running on the RPi.</li>
+<li><strong>lgpio</strong> (<code>LgpioTTLEmitter</code>) uses the Linux GPIO character device through the
+  <code>lgpio</code> library. Works on Pi 4 and Pi 5, no daemon. The default.</li>
+<li><strong>pigpio</strong> (<code>PigpioTTLEmitter</code>) uses the <code>pigpiod</code> daemon with pre-built waveforms.
+  Legacy: unmaintained, not packaged for current Raspberry Pi OS and not working on a Pi 5.</li>
 </ul>
-<p>The backend is selected by the <code>ttl_library</code> field in the camera config
-(<code>"lgpio"</code> or <code>"pigpio"</code>). The <code>TTLEmitter</code> factory class returns the correct
-implementation at runtime and raises <code>ImportError</code> if the requested library is not
-installed.</p>
-<h2 id="integration-with-msw-murineshiftwork">Integration with MSW (murineshiftwork)</h2>
-<p>The <code>rce</code> camera backend (<code>msw.camera</code>) checks frames, not only the agents' replies. An open
-camera that delivers nothing (a ribbon or sensor fault) accepts <code>start_recording</code> and stops
-cleanly. So after the start the backend waits up to 10 s for every camera's first recorded
-frame, and a camera without one is a failed unit (<code>no_frames</code>, step <code>first_frame</code>): under
-msw's <code>camera_failure: raise</code> the run stops before it starts. At the stop, a camera whose
-status just before showed no frames or "no new frames" is reported failed (<code>no_frames</code>)
-instead of stopped.</p>
-<p><code>preflight</code> also reads each agent's acquisition status and fails a camera whose agent is
-not <code>idle</code> (<code>agent_busy</code>; <code>agent_failed</code> for a dead acquisition process; an older agent
-without <code>agent_state</code> counts as busy while <code>running</code>). The error names the stale
-acquisition (name, UUID, start) and points to <code>msw cameras reset --setup &lt;setup&gt;</code>, which
-calls the backend's <code>reset()</code>: <code>Conductor.reset()</code>, one <code>UnitResult</code> per camera
-(<code>ready</code> once idle). Preflight never resets itself: the stale acquisition may belong to
-a session that is still running on this or another host.</p>
-<p><code>start</code> leaves out every camera that failed the last preflight (the selftest included):
-under <code>camera_failure: continue</code> such a camera is sent no start command and is not waited
-on for a first frame, and its start result is its preflight failure. The stop still goes
-to every agent of the group. A new conductor (after <code>close</code>) drops the preflight result.</p>
-<p>Before that, <code>preflight</code> fails a camera whose agent lists no sensor in its
-<code>/agent/info</code> <code>capabilities.camera_models</code> (<code>no_camera</code>, step <code>camera_models</code>). The
-agent reads the sensors from the kernel's camera devices at its start, without opening
-the camera, so a disconnected or undetected sensor shows before any session at no cost.
-Cameras on the <code>fake</code> backend have no sensor and skip this check. Last, every camera
-still <code>ready</code> whose agent lists <code>acquisition_selftest</code> runs the camera selftest
-(<code>Conductor.selftest()</code>), and a camera that does not pass is failed at step <code>selftest</code>
-with the agent's <code>error_code</code>; one whose selftest could not be run at all is failed
-with <code>conductor_error</code>. Older agents without the feature get only the checks above.</p>
-<p>When used inside the murineshiftwork ecosystem, the conductor is typically started from
-a central session-control script. The pattern is:</p>
-<pre><code class="language-python">from rpi_camera_ensemble.config.conductor import ConductorConfig
-from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
-from rpi_camera_ensemble.conductor.conductor import Conductor
-
-conductor_cfg = ConductorConfig.from_yaml(&quot;conductor.yaml&quot;)
-ensemble_cfg = EnsembleAcquisitionConfig.from_yaml(&quot;ensemble.yaml&quot;)
-
-conductor = Conductor.from_acquisition_config(conductor_cfg, ensemble_cfg)
-
-with conductor:
-    conductor.initialize_acquisition(&quot;2026-06-14&quot;, &quot;session_001&quot;)
-    conductor.start_recording()
-    # ... wait for recording duration ...
-    conductor.stop_acquisition()
+<p>The library is <code>hardware.ttl_library</code> in the agent config, or <code>camera_config.ttl.library</code>
+in the ensemble to override it for a session. The <code>TTLEmitter</code> factory returns the
+implementation and raises <code>ImportError</code> if that library is not installed.</p>
+<h2 id="output-files">Output files</h2>
+<p>Every file of a run follows one pattern, built and parsed by <code>rpi_camera_ensemble.naming</code>:</p>
+<pre><code>{basename}.rce.{component}.{timestamp}.{filetype}
 </code></pre>
-<p><code>Conductor.from_acquisition_config</code> is a convenience factory that calls <code>start()</code> and
-<code>setup_agents()</code> in sequence, so the conductor is ready to accept acquisition commands
-immediately after construction.</p>
+<p><code>basename</code> is the acquisition name (opaque; it may contain dots). <code>component</code> is
+<code>conductor</code> or the agent's <code>instance_name</code>. <code>timestamp</code> is the session start time
+(<code>YYYYmmddHHMMSS</code>), the same in every file of one run on every machine, so it tells runs
+apart: if an acquisition is restarted into the same directory, the reader takes the latest
+run (with a warning) and <code>run="YYYYmmddHHMMSS"</code> selects another.</p>
+<p>Each agent writes, under <code>data_dir/acquisition_path</code>:</p>
+<table>
+<thead>
+<tr>
+<th>File type</th>
+<th>Written when</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>video.h264</code></td>
+<td>always</td>
+<td>Raw H.264 stream (no container; see the tutorial for conversion).</td>
+</tr>
+<tr>
+<td><code>ttl_out.npz</code></td>
+<td>encoder <code>h264_ttl</code></td>
+<td>One row per encoded frame: <code>sensor_ts</code> (int64 ns, the sensor's frame timestamp) and <code>monotonic_ts</code> (int64 ns, the Pi's <code>CLOCK_MONOTONIC</code> in the frame callback).</td>
+</tr>
+<tr>
+<td><code>ttl_in.npz</code></td>
+<td><code>in_pin</code> set</td>
+<td>One row per edge on the input pin: <code>timestamp</code> (float64 s, wall clock), <code>data</code> (level). Current files add <code>kernel_ts</code> (edge time from the GPIO driver, unit in <code>kernel_ts_unit</code>), <code>monotonic_ts</code> (int64 ns) and <code>anchor_start</code> / <code>anchor_stop</code> (realtime, monotonic and boottime ns read together at start and stop).</td>
+</tr>
+<tr>
+<td><code>debug_ttl_tx.npz</code></td>
+<td><code>out_pin</code> set</td>
+<td>The emitter's own event log, for diagnosing pulse timing.</td>
+</tr>
+<tr>
+<td><code>debug_acq_meta.yaml</code></td>
+<td>after warmup</td>
+<td>Camera control values in effect, the full configs and the status.</td>
+</tr>
+<tr>
+<td><code>ttl_out.partial</code>, <code>ttl_in.partial</code></td>
+<td>during a recording</td>
+<td>Minute-by-minute checkpoints, removed after a clean stop (see <a href="#timing-files-during-a-recording">Timing files during a recording</a>).</td>
+</tr>
+</tbody>
+</table>
+<p>With <code>ConductorConfig.data_dir</code> set, the conductor writes <code>ensemble.yaml</code> (the ensemble
+config with the session UUID and start time) and <code>cfg.yaml</code> (its own config) under
+<code>data_dir/acquisition_path</code> on the acquisition machine. Copy the agent files next to them
+to read the whole session in one place.</p>
+<p><code>kernel_ts</code> from pigpio is the daemon's 32-bit microsecond tick, stored as received: it
+wraps about every 72 minutes, so use <code>monotonic_ts</code> for long recordings.</p>
 
 
 
@@ -1347,7 +1381,7 @@ immediately after construction.</p>
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../usage/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Usage">
+          <a href="../configuration/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Configuration">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -1357,20 +1391,20 @@ immediately after construction.</p>
                 Previous
               </span>
               <div class="md-ellipsis">
-                Usage
+                Configuration
               </div>
             </div>
           </a>
         
         
           
-          <a href="../tutorial/dependencies/" class="md-footer__link md-footer__link--next" aria-label="Next: Dependencies">
+          <a href="../operations/" class="md-footer__link md-footer__link--next" aria-label="Next: Operations">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Dependencies
+                Operations
               </div>
             </div>
             <div class="md-footer__button md-icon">

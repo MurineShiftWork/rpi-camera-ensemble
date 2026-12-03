@@ -1,6 +1,6 @@
 site_name: RPi Camera Ensemble
-site_description: Documentation for the RPi Camera Ensemble project
-site_author:
+site_description: Synchronised video acquisition across many Raspberry Pi cameras
+site_author: Lars B. Rollik
 site_url: https://MurineShiftWork.github.io/rpi-camera-ensemble/
 theme:
   name: material
@@ -45,8 +45,7 @@ theme:
   - toc.follow
   icon:
     repo: fontawesome/brands/github-alt
-  logo: img/icon-white.svg
-  favicon: img/favicon.png
+    logo: material/camera-burst
   language: en
 repo_name: MurineShiftWork/rpi-camera-ensemble
 repo_url: https://github.com/MurineShiftWork/rpi-camera-ensemble
@@ -64,12 +63,12 @@ plugins:
 
 nav:
   - Home: index.md
-  - Getting Started: getting_started.md
-  - Usage: usage.md
-  - Concepts: concepts.md
+  - Getting started: getting_started.md
   - Tutorial:
-      - Dependencies: tutorial/dependencies.md
-      - RPi Camera CLI: tutorial/rpi_camera_cli.md
-      - RPi Config: tutorial/rpi_config.md
-      - Session Reader: tutorial/session_reader.md
-  - API Reference: api.md
+      - Prepare a Raspberry Pi: tutorial/raspberry_pi.md
+      - Record with two cameras: tutorial/first_recording.md
+      - Read and align a session: tutorial/session_reader.md
+  - Configuration: configuration.md
+  - Concepts: concepts.md
+  - Operations: operations.md
+  - API reference: api.md

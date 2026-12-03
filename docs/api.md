@@ -1,10 +1,18 @@
-# API Reference
+# API reference
 
 ## Conductor
 
 ::: rpi_camera_ensemble.conductor.conductor.Conductor
 
-## Agent Client
+## Results
+
+::: rpi_camera_ensemble.conductor.models.EnsembleResult
+
+::: rpi_camera_ensemble.conductor.models.AgentResult
+
+::: rpi_camera_ensemble.conductor.models.EnsembleError
+
+## Agent client
 
 ::: rpi_camera_ensemble.conductor.agent_client.AgentClient
 
@@ -14,9 +22,9 @@
 
 ## Configuration
 
-::: rpi_camera_ensemble.config.conductor.ConductorConfig
-
 ::: rpi_camera_ensemble.config.agent.AgentConfig
+
+::: rpi_camera_ensemble.config.hardware.AgentHardware
 
 ::: rpi_camera_ensemble.config.acquisition.EnsembleAcquisitionConfig
 
@@ -24,7 +32,21 @@
 
 ::: rpi_camera_ensemble.config.acquisition.AgentAcquisitionConfig
 
-## Session Models
+::: rpi_camera_ensemble.config.camera.camera.CameraConfig
+
+::: rpi_camera_ensemble.config.camera.camera.TTLParams
+
+::: rpi_camera_ensemble.config.camera.picamera2_impl.Picamera2Params
+
+::: rpi_camera_ensemble.config.conductor.ConductorConfig
+
+## Reading sessions
+
+::: rpi_camera_ensemble.io.session.RCESession
+
+::: rpi_camera_ensemble.readers.session.load_session
+
+::: rpi_camera_ensemble.io.validate.validate_session
 
 ::: rpi_camera_ensemble.io.models.RCEFile
 
@@ -33,3 +55,7 @@
 ::: rpi_camera_ensemble.io.models.ConductorData
 
 ::: rpi_camera_ensemble.io.models.AgentData
+
+## File names
+
+::: rpi_camera_ensemble.naming

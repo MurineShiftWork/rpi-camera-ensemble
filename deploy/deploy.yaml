@@ -897,11 +897,13 @@
         - verify_rpicam.stdout is not search('(?m)^\s*\d+\s*:')
 
     # A listed camera can still deliver nothing (a bad ribbon or sensor); grab a few
-    # frames into /dev/null. The idle agent does not hold the camera.
+    # raw frames into /dev/null. Raw YUV needs no encoder or container: newer
+    # rpicam-vid hands other codecs to libav, which cannot pick a format for
+    # /dev/null. The idle agent does not hold the camera.
     - name: Record a few frames with rpicam-vid
       command: >-
         timeout {{ verify_frames_timeout_s }}
-        rpicam-vid -n -t 0 --frames {{ verify_frames }} -o /dev/null
+        rpicam-vid -n -t 0 --frames {{ verify_frames }} --codec yuv420 -o /dev/null
       register: verify_frames_run
       changed_when: false
       failed_when: false

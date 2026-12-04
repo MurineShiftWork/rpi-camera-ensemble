@@ -24,7 +24,10 @@ from rpi_camera_ensemble.conductor.models import (
     EnsembleResult,
     agent_features,
 )
-from rpi_camera_ensemble.config.acquisition import EnsembleAcquisitionConfig
+from rpi_camera_ensemble.config.acquisition import (
+    EnsembleAcquisitionConfig,
+    posix_acquisition_path,
+)
 from rpi_camera_ensemble.config.conductor import ConductorConfig
 from rpi_camera_ensemble.config.selftest import (
     SELFTEST_FEATURE,
@@ -600,7 +603,8 @@ class Conductor:
         reuse = (
             session is not None
             and session.acquisition_uuid not in self._closed_session_uuids
-            and str(session.acquisition_path) == str(Path(acquisition_path))
+            and session.acquisition_path.as_posix()
+            == posix_acquisition_path(acquisition_path)
             and session.acquisition_name == acquisition_name
         )
         if not reuse:

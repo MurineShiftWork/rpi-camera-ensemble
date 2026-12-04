@@ -50,11 +50,12 @@ def encoder_kwargs(camera_settings, encoder_cls: type | None = None) -> dict[str
     """H264 encoder arguments: the frame rate, the encoder params, and the frame rate
     written into the stream header where the encoder supports it.
 
-    Without ``enable_sps_framerate`` the Pi 4 hardware encoder (V4L2) assumes 30 fps and
-    spends ``bitrate / 30`` per frame, so at 100 fps the bitrate never limits the stream;
-    its size then follows image noise (up to 3.3x the configured bitrate). A Pi 5 has no
-    hardware H.264 encoder: picamera2's ``H264Encoder`` is then ``LibavH264Encoder``,
-    which takes the frame rate directly and has no ``enable_sps_framerate``.
+    Without ``enable_sps_framerate`` the Pi 4 hardware encoder (V4L2) assumes 30 fps
+    and spends ``bitrate / 30`` per frame, so at 100 fps the bitrate never limits the
+    stream; its size then follows image noise (up to 3.3x the configured bitrate). A
+    Pi 5 has no hardware H.264 encoder: picamera2's ``H264Encoder`` is then
+    ``LibavH264Encoder``, which takes the frame rate directly and has no
+    ``enable_sps_framerate``.
     """
     kwargs: dict[str, Any] = {
         "framerate": camera_settings.framerate,

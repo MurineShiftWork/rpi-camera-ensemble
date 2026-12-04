@@ -210,3 +210,38 @@ def test_encoder_writes_the_frame_rate_into_the_stream(picamera_modules):
     assert kwargs["enable_sps_framerate"] is True
     assert kwargs["framerate"] == 100
     assert kwargs["bitrate"] == settings.encoder_params.bitrate
+
+
+class V4L2StyleEncoder:  # picamera2 H264Encoder on a Pi 4
+    def __init__(
+        self,
+        bitrate=None,
+        repeat=True,
+        iperiod=None,
+        framerate=None,
+        enable_sps_framerate=False,
+        qp=None,
+        profile=None,
+    ):
+        pass
+
+
+class LibavStyleEncoder:  # picamera2 LibavH264Encoder, H264Encoder on a Pi 5
+    def __init__(
+        self, bitrate=None, repeat=True, iperiod=30, framerate=30, qp=None, profile=None
+    ):
+        pass
+
+
+@pytest.mark.parametrize(
+    ("encoder_cls", "sps"), [(V4L2StyleEncoder, True), (LibavStyleEncoder, False)]
+)
+def test_sps_framerate_only_where_the_encoder_takes_it(
+    picamera_modules, encoder_cls, sps
+):
+    _, impl = picamera_modules
+    settings = Picamera2Params(framerate=100)
+    kwargs = impl.encoder_kwargs(settings, encoder_cls)
+    assert ("enable_sps_framerate" in kwargs) is sps
+    assert kwargs["framerate"] == 100
+    encoder_cls(**kwargs)  # the encoder accepts every argument

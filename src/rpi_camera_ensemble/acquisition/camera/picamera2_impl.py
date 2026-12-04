@@ -1,4 +1,5 @@
 import inspect
+import math
 import threading
 import time
 from collections.abc import Callable
@@ -44,6 +45,17 @@ def _accepts(cls: type, name: str) -> bool:
     return name in params or any(
         p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
     )
+
+
+def preview_frame_skip(camera_framerate: float, max_framerate: float) -> int:
+    """Encode every n-th lores frame, so the preview stays at or below
+    ``max_framerate``.
+
+    The preview JPEG encoder runs in the acquisition process next to the main H.264
+    encoder (software on a Pi 5); dropping frames before the encoder, not at send
+    time, keeps its cost proportional to the preview rate, not the camera rate.
+    """
+    return max(1, math.ceil(camera_framerate / max_framerate))
 
 
 def encoder_kwargs(camera_settings, encoder_cls: type | None = None) -> dict[str, Any]:
@@ -158,11 +170,13 @@ class Picamera2Impl(BaseCamera):
         if not self.camera:
             return False
 
+        # With the stream off the camera still runs (warm-up, auto exposure); only
+        # the MJPEG server and its encoder are left out.
         if (
             not hasattr(self.config.picamera2, "preview_stream")
             or not self.config.preview_stream_enabled
         ):
-            return False
+            return True
 
         # if is already previewing, do nothing
         if self.status == CameraStatus.PREVIEWING:
@@ -175,7 +189,10 @@ class Picamera2Impl(BaseCamera):
             (preview_stream_config.host, preview_stream_config.port),
             StreamingHandler,
             streaming_output=self.streaming_output,
-            stream_config={},
+            stream_config={
+                "endpoint": preview_stream_config.endpoint,
+                "max_framerate": preview_stream_config.max_framerate,
+            },
         )
 
         # Start server thread
@@ -188,6 +205,16 @@ class Picamera2Impl(BaseCamera):
 
         # Start JPEG encoder on lores output
         self.streaming_encoder = JpegEncoder(q=preview_stream_config.quality)
+        skip = preview_frame_skip(
+            self.config.picamera2.framerate, preview_stream_config.max_framerate
+        )
+        if hasattr(self.streaming_encoder, "frame_skip_count"):
+            self.streaming_encoder.frame_skip_count = skip
+        else:
+            self.logger.warning(
+                "picamera2 has no encoder frame skip: the preview encodes every "
+                "frame and is only capped at send time"
+            )
         self.camera.start_recording(
             encoder=self.streaming_encoder,
             output=FileOutput(self.streaming_output),

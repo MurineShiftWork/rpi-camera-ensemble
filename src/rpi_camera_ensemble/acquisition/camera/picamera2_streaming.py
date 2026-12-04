@@ -37,11 +37,13 @@ class StreamingHandler(server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         stream_endpoint = self.stream_config.get("endpoint", "/stream.mjpg")
-        max_framerate = self.stream_config.get("max_framerate", 30)
-        frame_duration = 1 / max_framerate
+        max_framerate = self.stream_config.get("max_framerate", 20)
+        # 10 % slack: frames the encoder already thins to max_framerate arrive with
+        # jitter, and a strict check would drop every other one.
+        frame_duration = 0.9 / max_framerate
         last_frame_sent = 0
 
-        if self.path == stream_endpoint:  # TODO: make configurable via stream_config
+        if self.path == stream_endpoint:
             self.send_response(200)
             self.send_header("Age", 0)
             self.send_header("Cache-Control", "no-cache, private")
@@ -64,6 +66,7 @@ class StreamingHandler(server.BaseHTTPRequestHandler):
                         self.end_headers()
                         self.wfile.write(frame)
                         self.wfile.write(b"\r\n")
+                        last_frame_sent = now
             except Exception:
                 pass
         else:

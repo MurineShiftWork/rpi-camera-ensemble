@@ -245,3 +245,100 @@ def test_sps_framerate_only_where_the_encoder_takes_it(
     assert ("enable_sps_framerate" in kwargs) is sps
     assert kwargs["framerate"] == 100
     encoder_cls(**kwargs)  # the encoder accepts every argument
+
+
+@pytest.mark.parametrize(
+    ("camera_fps", "skip"), [(120, 6), (100, 5), (90, 5), (30, 2), (20, 1), (10, 1)]
+)
+def test_preview_encodes_at_most_its_max_framerate(picamera_modules, camera_fps, skip):
+    _, impl = picamera_modules
+    assert impl.preview_frame_skip(camera_fps, 20) == skip
+    assert camera_fps / skip <= 20
+
+
+class PreviewCamera:
+    def __init__(self):
+        self.recordings = []
+
+    def start_recording(self, encoder, output, name):
+        self.recordings.append((encoder, name))
+
+
+def _preview_cam(impl, enabled):
+    cam = impl.Picamera2Impl.__new__(impl.Picamera2Impl)
+    cam.camera = PreviewCamera()
+    cam.status = None
+    cam.config = types.SimpleNamespace(
+        picamera2=Picamera2Params(
+            framerate=120, preview_stream=Picamera2StreamParams(max_framerate=20)
+        ),
+        preview_stream_enabled=enabled,
+    )
+    return cam
+
+
+def test_disabled_preview_still_starts(picamera_modules):
+    # The run needs the preview step (warm-up, auto exposure), not the stream.
+    _, impl = picamera_modules
+    cam = _preview_cam(impl, enabled=False)
+    assert cam._start_preview_impl() is True
+    assert cam.camera.recordings == []
+
+
+def test_preview_encoder_skips_frames_and_server_gets_the_cap(
+    picamera_modules, monkeypatch
+):
+    _, impl = picamera_modules
+    servers = []
+
+    class Server:
+        def __init__(self, address, handler, streaming_output, stream_config):
+            servers.append(stream_config)
+
+        def serve_forever(self):
+            pass
+
+    class Jpeg:
+        def __init__(self, q):
+            self.frame_skip_count = 1
+
+    monkeypatch.setattr(impl, "StreamingServer", Server)
+    monkeypatch.setattr(impl, "JpegEncoder", Jpeg)
+    monkeypatch.setattr(impl, "FileOutput", lambda out: out)
+    cam = _preview_cam(impl, enabled=True)
+    assert cam._start_preview_impl() is True
+    assert servers == [{"endpoint": "/stream.mjpg", "max_framerate": 20}]
+    ((encoder, name),) = cam.camera.recordings
+    assert name == "lores" and encoder.frame_skip_count == 6
+
+
+def test_stream_handler_sends_at_most_max_framerate(monkeypatch):
+    from rpi_camera_ensemble.acquisition.camera import picamera2_streaming as ps
+
+    clock = {"t": 1000.0}
+    frames = {"n": 0}
+
+    class Condition:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def wait(self):
+            if frames["n"] == 120:  # one second at 120 fps
+                raise StopIteration
+            frames["n"] += 1
+            clock["t"] += 1 / 120
+
+    handler = ps.StreamingHandler.__new__(ps.StreamingHandler)
+    handler.path = "/stream.mjpg"
+    handler.stream_config = {"endpoint": "/stream.mjpg", "max_framerate": 20}
+    handler.streaming_output = types.SimpleNamespace(condition=Condition(), frame=b"j")
+    sent = []
+    handler.wfile = types.SimpleNamespace(write=sent.append)
+    for name in ("send_response", "send_header", "end_headers"):
+        monkeypatch.setattr(handler, name, lambda *a: None, raising=False)
+    monkeypatch.setattr(ps.time, "time", lambda: clock["t"])
+    handler.do_GET()
+    assert 19 <= sent.count(b"j") <= 20

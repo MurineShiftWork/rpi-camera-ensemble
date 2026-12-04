@@ -80,6 +80,9 @@ conductor = [
 ]
 agent = [
     "fastapi",
+    # 1.46 made get_logger's arguments keyword-only; fastapi 0.165.1 passes them
+    # positionally and every request fails. Lift once fastapi follows.
+    "opentelemetry-api<1.46",
     "uvicorn[standard]",
 ]
 lgpio = [
@@ -139,7 +142,7 @@ requires-dist = []
 [tool.commitizen]
 name = "cz_conventional_commits"
 version_provider = "commitizen"
-version = "0.27.5"
+version = "0.27.6"
 tag_format = "v$version"
 major_version_zero = true
 update_changelog_on_bump = false

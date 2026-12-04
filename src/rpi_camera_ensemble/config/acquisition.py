@@ -2,12 +2,19 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any, Self, cast
 from uuid import UUID, uuid4
 
 import yaml
-from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    SecretStr,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from rpi_camera_ensemble import naming
 from rpi_camera_ensemble.config._mixin import ConfigMixin, StrictModel
@@ -80,6 +87,19 @@ class AcquisitionPaths:
         logging.info(f"Acquisition dir created: {self.base_dir.as_posix()}")
 
 
+def posix_acquisition_path(acquisition_path: str | PurePath) -> str:
+    """``acquisition_path`` with ``/`` separators, as the agents take it.
+
+    A path object gives its POSIX form; a string with ``\\`` is read as a Windows
+    path. The conductor converts here, so a conductor on Windows (or a caller
+    passing a Windows path) works with agents on Linux, which refuse a ``\\``.
+    """
+    if isinstance(acquisition_path, PurePath):
+        return acquisition_path.as_posix()
+    text = str(acquisition_path)
+    return PureWindowsPath(text).as_posix() if "\\" in text else text
+
+
 def check_acquisition_location(
     acquisition_path: str | Path, acquisition_name: str
 ) -> None:
@@ -93,7 +113,11 @@ def check_acquisition_location(
     agent on Linux, or the other way round. The agent also checks the resolved
     directory, which catches symlinks.
     """
-    text = str(acquisition_path)
+    text = (
+        acquisition_path.as_posix()
+        if isinstance(acquisition_path, PurePath)
+        else str(acquisition_path)
+    )
     posix = PurePosixPath(text)
     windows = PureWindowsPath(text)
     if posix.is_absolute() or text.startswith("~") or windows.drive or windows.root:
@@ -136,6 +160,11 @@ class AcquisitionSession(ConfigMixin, StrictModel):
         if isinstance(path, str):
             values["acquisition_path"] = Path(path)
         return values
+
+    @field_serializer("acquisition_path")
+    def _acquisition_path_posix(self, path: PurePath) -> str:
+        # str() of a WindowsPath has backslashes, which the agents refuse
+        return path.as_posix()
 
 
 class AcquisitionSettings(ConfigMixin, StrictModel):
@@ -200,6 +229,7 @@ class EnsembleAcquisitionConfig(ConfigMixin, StrictModel):
         was not already set. Raises ``ValueError`` for a path or name that would
         leave the data directory (see ``check_acquisition_location``).
         """
+        acquisition_path = posix_acquisition_path(acquisition_path)
         check_acquisition_location(acquisition_path, acquisition_name)
         self.session = AcquisitionSession(
             acquisition_path=Path(acquisition_path),

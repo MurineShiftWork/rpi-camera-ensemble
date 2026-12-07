@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import sys
 import time
-import types
 from pathlib import Path
 
+import fake_lgpio
 import numpy as np
+import pytest
 
 from rpi_camera_ensemble.acquisition import checkpoint
 from rpi_camera_ensemble.acquisition.acquisition import Acquisition
@@ -52,6 +52,11 @@ def _acquisition(tmp_path) -> Acquisition:
     )
 
 
+@pytest.fixture
+def lgpio(monkeypatch):
+    return fake_lgpio.install(monkeypatch)
+
+
 def test_a_crashed_recording_leaves_rows_the_reader_recovers(tmp_path, monkeypatch):
     monkeypatch.setattr(checkpoint, "CHECKPOINT_S", 0.2)
     acq = _acquisition(tmp_path)
@@ -85,33 +90,7 @@ def test_a_clean_stop_saves_the_final_file_and_removes_the_partial(
     assert not slot.recovered and len(slot.loaded.sensor_ts) == len(final)
 
 
-class _FakeLgpio(types.ModuleType):
-    BOTH_EDGES = 3
-
-    def __init__(self):
-        super().__init__("lgpio")
-        self.callbacks = []
-
-    def gpiochip_open(self, chip):
-        return 7
-
-    def gpio_claim_input(self, h, pin):
-        pass
-
-    def gpiochip_close(self, h):
-        pass
-
-    def callback(self, h, pin, edge, func):
-        self.callbacks.append(func)
-        return len(self.callbacks)
-
-    def callback_cancel(self, cb_id):
-        pass
-
-
-def test_ttl_in_edges_are_appended_and_read_back(tmp_path, monkeypatch):
-    lgpio = _FakeLgpio()
-    monkeypatch.setitem(sys.modules, "lgpio", lgpio)
+def test_ttl_in_edges_are_appended_and_read_back(tmp_path, lgpio):
     rx = TTLReceiver(pin=23, library="lgpio")
     rx.start_recording()
     partial = tmp_path / "s.rce.cam01.20260101000000.ttl_in.partial"

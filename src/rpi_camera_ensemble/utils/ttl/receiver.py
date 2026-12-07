@@ -219,8 +219,18 @@ class LgpioTTLReceiver(TTLReceiverBase, TTLDataMixin):
         self._lgpio = lgpio
         chip = self.kwargs.get("gpiochip", 0)
         self._h = lgpio.gpiochip_open(chip)
-        lgpio.gpio_claim_input(self._h, self.pin)
+        # lgpio delivers callbacks only for a line claimed for alerts with its edge
+        # flags; a line claimed with gpio_claim_input never reports an edge.
+        lgpio.gpio_claim_alert(self._h, self.pin, lgpio.BOTH_EDGES, self._line_flags())
         self._cb_id: int | None = None
+
+    def _line_flags(self) -> int:
+        pull_mode = self.kwargs.get("pull", "off")
+        if pull_mode == "up":
+            return int(self._lgpio.SET_PULL_UP)
+        if pull_mode == "down":
+            return int(self._lgpio.SET_PULL_DOWN)
+        return 0
 
     def _edge_callback(self, chip: int, gpio: int, level: int, timestamp: int) -> None:
         # timestamp: ns from the gpio chardev line event, CLOCK_MONOTONIC by

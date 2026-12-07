@@ -1,8 +1,6 @@
 """TTL-in edges keep kernel and monotonic clocks plus start/stop anchors."""
 
-import sys
-import types
-
+import fake_lgpio
 import numpy as np
 import pytest
 
@@ -10,35 +8,9 @@ from rpi_camera_ensemble.io.models import TTLData
 from rpi_camera_ensemble.utils.ttl.receiver import TTLReceiver
 
 
-class FakeLgpio(types.ModuleType):
-    BOTH_EDGES = 3
-
-    def __init__(self):
-        super().__init__("lgpio")
-        self.callbacks = []
-
-    def gpiochip_open(self, chip):
-        return 7
-
-    def gpio_claim_input(self, h, pin):
-        pass
-
-    def gpiochip_close(self, h):
-        pass
-
-    def callback(self, h, pin, edge, func):
-        self.callbacks.append(func)
-        return len(self.callbacks)
-
-    def callback_cancel(self, cb_id):
-        pass
-
-
 @pytest.fixture
 def lgpio(monkeypatch):
-    fake = FakeLgpio()
-    monkeypatch.setitem(sys.modules, "lgpio", fake)
-    return fake
+    return fake_lgpio.install(monkeypatch)
 
 
 def test_edges_store_kernel_and_monotonic_clocks(lgpio, tmp_path):
@@ -93,3 +65,14 @@ def test_npz_save_is_atomic(lgpio, tmp_path, monkeypatch):
     with pytest.raises(OSError):
         rx.save_events(tmp_path / "ttl_in.npz")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_line_is_claimed_for_alerts_on_both_edges(lgpio):
+    TTLReceiver(pin=23, library="lgpio")
+    assert lgpio.alert_claims[23] == (lgpio.BOTH_EDGES, 0)
+
+
+@pytest.mark.parametrize(("pull", "flag"), [("up", 32), ("down", 64), ("off", 0)])
+def test_pull_is_set_on_the_claim(lgpio, pull, flag):
+    TTLReceiver(pin=23, library="lgpio", pull=pull)
+    assert lgpio.alert_claims[23][1] == flag

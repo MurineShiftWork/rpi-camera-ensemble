@@ -240,7 +240,7 @@ Each agent writes, under `data_dir/acquisition_path`:
 | `ttl_out.npz` | encoder `h264_ttl` | One row per encoded frame: `sensor_ts` (int64 ns, the sensor's frame timestamp) and `monotonic_ts` (int64 ns, the Pi's `CLOCK_MONOTONIC` in the frame callback). |
 | `ttl_in.npz` | `in_pin` set | One row per edge on the input pin: `timestamp` (float64 s, wall clock), `data` (level). Current files add `kernel_ts` (edge time from the GPIO driver, unit in `kernel_ts_unit`), `monotonic_ts` (int64 ns) and `anchor_start` / `anchor_stop` (realtime, monotonic and boottime ns read together at start and stop). |
 | `debug_ttl_tx.npz` | `out_pin` set | The emitter's own event log, for diagnosing pulse timing. |
-| `debug_acq_meta.yaml` | after warmup | Camera control values in effect, the full configs and the status. |
+| `debug_acq_meta.yaml` | after warmup, rewritten at cleanup | Each control's range and default (`camera_controls`), the image settings in use when recording started (`frozen_controls.frame`: exposure, gains, lux) and the values held for the recording (`frozen_controls.applied`), the full configs and the status. |
 | `ttl_out.partial`, `ttl_in.partial` | during a recording | Minute-by-minute checkpoints, removed after a clean stop (see [Timing files during a recording](#timing-files-during-a-recording)). |
 
 With `ConductorConfig.data_dir` set, the conductor writes `ensemble.yaml` (the ensemble

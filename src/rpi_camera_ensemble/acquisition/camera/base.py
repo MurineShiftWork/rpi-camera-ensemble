@@ -12,6 +12,8 @@ class BaseCamera(ABC):
 
     status: CameraStatus = CameraStatus.UNINITIALIZED
     last_error: str | None = None
+    # Image settings in use when recording started ({"frame": ..., "applied": ...})
+    frozen_controls: dict[str, Any]
 
     def __init__(
         self, config: CameraConfig, instance_name: str | None = None, **kwargs
@@ -22,6 +24,7 @@ class BaseCamera(ABC):
             config: Camera configuration (CameraConfig.get_camera_params())
         """
         self.config = config
+        self.frozen_controls = {}
         self.instance_name = instance_name or "standalone"
         self.logger = logging.getLogger(f"Camera[{self.instance_name}]")
 

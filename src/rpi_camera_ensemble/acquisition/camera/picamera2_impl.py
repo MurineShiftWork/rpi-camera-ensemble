@@ -34,9 +34,59 @@ from rpi_camera_ensemble.config._mixin import ConfigMixin
 from rpi_camera_ensemble.config.camera.camera import CameraStatus
 from rpi_camera_ensemble.config.camera.picamera2_impl import (
     Picamera2Params,
-    Picamera2ParamsToFreeze,
     Picamera2VideoEncoder,
 )
+
+# Frame metadata recorded when recording starts: the image settings the camera was
+# actually using (camera_controls only holds each control's range and default).
+RECORDED_FRAME_METADATA = (
+    "ExposureTime",
+    "AnalogueGain",
+    "DigitalGain",
+    "ColourGains",
+    "ColourTemperature",
+    "Lux",
+)
+# Controls pinned for the recording when AE and AWB are switched off.
+HELD_CONTROLS = ("ExposureTime", "AnalogueGain", "ColourGains")
+
+
+def _plain(value: Any) -> Any:
+    """A YAML-safe copy of a metadata value (tuples and numpy scalars)."""
+    if isinstance(value, list | tuple):
+        return [_plain(v) for v in value]
+    if hasattr(value, "item"):
+        return value.item()
+    return value
+
+
+def recorded_frame_metadata(frame_metadata: dict[str, Any]) -> dict[str, Any]:
+    """The image settings of one frame, for the acquisition metadata."""
+    return {
+        name: _plain(frame_metadata[name])
+        for name in RECORDED_FRAME_METADATA
+        if name in frame_metadata
+    }
+
+
+def freeze_controls(
+    frame_metadata: dict[str, Any], configured: dict[str, Any]
+) -> dict[str, Any]:
+    """Controls that hold the image fixed for a recording.
+
+    AE and AWB are switched off and exposure, gain and colour gains are pinned to
+    the last frame's values, so the recording does not drift. A value set in the
+    config wins over the frame's.
+    """
+    held: dict[str, Any] = {"AeEnable": False, "AwbEnable": False}
+    for name in HELD_CONTROLS:
+        if configured.get(name) is not None:
+            held[name] = configured[name]
+        elif name in frame_metadata:
+            held[name] = _plain(frame_metadata[name])
+    if isinstance(held.get("ColourGains"), list):
+        held["ColourGains"] = tuple(held["ColourGains"])
+    return held
 
 
 def _accepts(cls: type, name: str) -> bool:
@@ -130,7 +180,7 @@ class Picamera2Impl(BaseCamera):
             transform = None
 
         # Assemble video config
-        video_config_controls = camera_settings.controls.model_dump()
+        video_config_controls = camera_settings.controls.model_dump(exclude_none=True)
         video_config_controls["FrameDurationLimits"] = (
             frame_duration_limits,
             frame_duration_limits,
@@ -158,9 +208,7 @@ class Picamera2Impl(BaseCamera):
         self.camera.configure(camera_config=video_config)
         check_framerate(self.camera, framerate, resolution)
         # self.camera.set_controls(camera_settings.controls.model_dump())
-        self.logger.info(
-            f"Setting controls: {pformat(camera_settings.controls.model_dump())}"
-        )
+        self.logger.info(f"Setting controls: {pformat(video_config_controls)}")
 
         self.camera_start_time = datetime.now()
         self.camera.start()
@@ -246,51 +294,20 @@ class Picamera2Impl(BaseCamera):
             self.logger.info(f"Waiting for camera warmup for {wait_time} seconds")
             time.sleep(wait_time)
 
-        # freeze controls for Ae/Awb/ExposureTime
+        # Record the settings the camera reached, then hold them for the recording
+        try:
+            frame_metadata = self.camera.capture_metadata()
+        except Exception as e:  # noqa: BLE001
+            self.logger.warning(f"Could not read frame metadata: {e}")
+            frame_metadata = {}
+        self.frozen_controls = {"frame": recorded_frame_metadata(frame_metadata)}
         if self.config.freeze_camera_controls_before_recording:
-            control_values_current = self._get_metadata_impl()
-            control_values_frozen = {}
-            control_values_changed = {}
-            for name, override_value in Picamera2ParamsToFreeze().model_dump().items():
-                if override_value is not None:
-                    # user override
-                    new_value = override_value
-                else:
-                    # use current if available
-                    if name in control_values_current:
-                        new_value = control_values_current[name][2]
-                    else:
-                        continue  # skip unknown controls
-
-                control_values_frozen[name] = new_value
-
-                # Detect changes only if the control exists currently
-                if name in control_values_current:
-                    current_value = control_values_current[name][2]
-                    if new_value != current_value:
-                        control_values_changed[name] = {
-                            "from": current_value,
-                            "to": new_value,
-                        }
-                else:
-                    # New control not present in current list
-                    control_values_changed[name] = {"from": None, "to": new_value}
-
-            # Apply frozen controls
-            self.camera.set_controls(control_values_frozen)
-
-            # Logging
-            if control_values_changed:
-                self.logger.info(
-                    "Freezing camera controls (changed values):\n%s",
-                    pformat(control_values_changed),
-                )
-            else:
-                self.logger.info("Freezing camera controls (no values changed).")
-
-            self.logger.debug(
-                "Final frozen control set applied:\n%s", pformat(control_values_frozen)
+            held = freeze_controls(
+                frame_metadata, self.config.picamera2.controls.model_dump()
             )
+            self.camera.set_controls(held)
+            self.frozen_controls["applied"] = _plain(held)
+            self.logger.info("Froze camera controls:\n%s", pformat(held))
 
         # main output encoder
         camera_settings = self.config.picamera2

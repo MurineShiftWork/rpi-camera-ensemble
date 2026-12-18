@@ -1,7 +1,7 @@
 from enum import StrEnum
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from rpi_camera_ensemble.config._mixin import StrictModel
 
@@ -64,16 +64,17 @@ class Picamera2EncoderParams(StrictModel):
             self.bitrate = 10_000_000
 
 
+def _unset(value: Any) -> bool:
+    return value is None
+
+
 class Picamera2Controls(StrictModel):
     """Picamera2 runtime controls."""
 
     # Get values for obscure params from GUI elements in:
     #  - https://github.com/raspberrypi/picamera2/blob/63f3be10e317c4b4b0a93e357d7db18fe098e9d4/apps/app_full.py
 
-    # NOTE: Do NOT use these params:
-    # ExposureTime: -> will be set by FrameDurationLimits
-    # FrameDuration: -> will be set by FrameDurationLimits
-    # FrameDurationLimits: set in code as: 1/framerate
+    # FrameDuration and FrameDurationLimits are set in code from the frame rate.
 
     AeEnable: bool = True
     AwbEnable: bool = True
@@ -82,21 +83,19 @@ class Picamera2Controls(StrictModel):
     NoiseReductionMode: int | None = 1
     Saturation: float | None = 0  # 0=greyscale
 
-
-class Picamera2ParamsToFreeze(StrictModel):
-    """Picamera2 parameters to freeze before recording."""
-
-    AeEnable: bool = False
-    AwbEnable: bool = False
-
-    # ExposureTime: int | None = None  # set by FrameDurationLimits
-    # # FrameDuration: int | None = None  # set by FrameDurationLimits
-    # AnalogueGain: float | None = None
-    # ColourGains: tuple[float, float] | None = None
-    # ColourTemperature: int | None = None
-    # Brightness: float | None = None
-    # FrameDurationLimits: tuple[int, int] | None = None
-    # Saturation: int | None = None
+    # Manual image controls; unset leaves them to AE and the tuning file. A dim scene
+    # should fill the 8-bit range here, before encoding: stretching it afterwards
+    # brings out the compression blocks. Unset ones stay out of the request, so a
+    # config that sets none of them still works with agents that predate them.
+    ExposureTime: int | None = Field(
+        default=None,
+        gt=0,
+        description="Exposure in us, at most 1e6 / framerate",
+        exclude_if=_unset,
+    )
+    AnalogueGain: float | None = Field(default=None, ge=1.0, exclude_if=_unset)
+    Contrast: float | None = Field(default=None, ge=0.0, le=32.0, exclude_if=_unset)
+    Brightness: float | None = Field(default=None, ge=-1.0, le=1.0, exclude_if=_unset)
 
 
 class Picamera2VideoConfig(StrictModel):
@@ -147,3 +146,14 @@ class Picamera2Params(StrictModel):
     encoder_params: Picamera2EncoderParams = Field(
         default_factory=Picamera2EncoderParams
     )
+
+    @model_validator(mode="after")
+    def _exposure_fits_frame(self) -> "Picamera2Params":
+        exposure = self.controls.ExposureTime
+        frame_us = int(1e6 / self.framerate)
+        if exposure is not None and exposure > frame_us:
+            raise ValueError(
+                f"controls.ExposureTime {exposure} us is longer than one frame at "
+                f"{self.framerate} fps ({frame_us} us)"
+            )
+        return self

@@ -342,6 +342,7 @@ class Acquisition:
             metadata = {
                 "timestamp_saved": datetime.now().isoformat(),
                 "camera_controls": control_metadata,
+                "frozen_controls": dict(getattr(self.camera, "frozen_controls", {})),
                 "configs": configs.model_dump(),
                 "status": status,
             }

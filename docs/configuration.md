@@ -80,7 +80,7 @@ agents:
 | `description` | `""` | Free text, saved with the session. |
 | `backend` | `picamera2` | `picamera2`, or `fake` for a timer instead of a sensor (testing without a camera, see [Concepts](concepts.md#fake-camera)). |
 | `min_warmup_before_recording` | `2.0` | Seconds the camera runs before a recording may start, so auto exposure settles. |
-| `freeze_camera_controls_before_recording` | `true` | Fix the auto exposure and white balance values when the recording starts, so they cannot drift. |
+| `freeze_camera_controls_before_recording` | `true` | Switch auto exposure and white balance off when the recording starts and hold the exposure, gain and colour gains the camera reached (or the values set in `controls`), so they cannot drift. |
 | `preview_stream_enabled` | `true` | Serve an MJPEG preview stream during preview. |
 | `picamera2` | see below | Camera, encoder and stream settings. |
 | `ttl` | see below | TTL pins and pulse settings. |
@@ -114,8 +114,21 @@ controls:
 ```
 
 The recording is greyscale by default (`Saturation: 0`); set `Saturation: 1` for colour.
-Exposure time follows from the frame rate (the frame duration is fixed to `1/framerate`),
-so do not set `ExposureTime` or `FrameDurationLimits` here.
+The frame duration is fixed to `1/framerate`; do not set `FrameDurationLimits` here.
+
+Manual image controls, all unset by default (left to auto exposure and the tuning file):
+
+```yaml
+controls:
+  ExposureTime: 7500   # us, at most 1e6 / framerate (8333 at 120 fps)
+  AnalogueGain: 4.0    # >= 1
+  Contrast: 1.5        # 0-32, 1 is neutral
+  Brightness: 0.1      # -1 to 1, 0 is neutral
+```
+
+Set them when a dim scene uses only part of the 8-bit range: the image has to fill the range
+before encoding, because stretching it afterwards brings out the compression blocks. Agents
+older than these fields reject a config that sets them.
 
 The bitrate is a cap at the configured frame rate: the encoder writes the frame rate into
 the stream header, so the Pi hardware encoder budgets `bitrate / framerate` per frame. Below

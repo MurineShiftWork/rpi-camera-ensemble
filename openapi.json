@@ -1116,10 +1116,61 @@
             "title": "Aeexposuremode",
             "type": "integer"
           },
+          "AnalogueGain": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analoguegain"
+          },
           "AwbEnable": {
             "default": true,
             "title": "Awbenable",
             "type": "boolean"
+          },
+          "Brightness": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": -1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brightness"
+          },
+          "Contrast": {
+            "anyOf": [
+              {
+                "maximum": 32.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contrast"
+          },
+          "ExposureTime": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exposure in us, at most 1e6 / framerate",
+            "title": "Exposuretime"
           },
           "NoiseReductionMode": {
             "anyOf": [

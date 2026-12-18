@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
     
       <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1328,8 +1328,8 @@ run (with a warning) and <code>run="YYYYmmddHHMMSS"</code> selects another.</p>
 </tr>
 <tr>
 <td><code>debug_acq_meta.yaml</code></td>
-<td>after warmup</td>
-<td>Camera control values in effect, the full configs and the status.</td>
+<td>after warmup, rewritten at cleanup</td>
+<td>Each control's range and default (<code>camera_controls</code>), the image settings in use when recording started (<code>frozen_controls.frame</code>: exposure, gains, lux) and the values held for the recording (<code>frozen_controls.applied</code>), the full configs and the status.</td>
 </tr>
 <tr>
 <td><code>ttl_out.partial</code>, <code>ttl_in.partial</code></td>

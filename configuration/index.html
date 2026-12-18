@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
     
       <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1262,7 +1262,7 @@ agents:
 <tr>
 <td><code>freeze_camera_controls_before_recording</code></td>
 <td><code>true</code></td>
-<td>Fix the auto exposure and white balance values when the recording starts, so they cannot drift.</td>
+<td>Switch auto exposure and white balance off when the recording starts and hold the exposure, gain and colour gains the camera reached (or the values set in <code>controls</code>), so they cannot drift.</td>
 </tr>
 <tr>
 <td><code>preview_stream_enabled</code></td>
@@ -1362,8 +1362,17 @@ agents:
   Saturation: 0            # 0 greyscale, 1 full colour
 </code></pre>
 <p>The recording is greyscale by default (<code>Saturation: 0</code>); set <code>Saturation: 1</code> for colour.
-Exposure time follows from the frame rate (the frame duration is fixed to <code>1/framerate</code>),
-so do not set <code>ExposureTime</code> or <code>FrameDurationLimits</code> here.</p>
+The frame duration is fixed to <code>1/framerate</code>; do not set <code>FrameDurationLimits</code> here.</p>
+<p>Manual image controls, all unset by default (left to auto exposure and the tuning file):</p>
+<pre><code class="language-yaml">controls:
+  ExposureTime: 7500   # us, at most 1e6 / framerate (8333 at 120 fps)
+  AnalogueGain: 4.0    # &gt;= 1
+  Contrast: 1.5        # 0-32, 1 is neutral
+  Brightness: 0.1      # -1 to 1, 0 is neutral
+</code></pre>
+<p>Set them when a dim scene uses only part of the 8-bit range: the image has to fill the range
+before encoding, because stretching it afterwards brings out the compression blocks. Agents
+older than these fields reject a config that sets them.</p>
 <p>The bitrate is a cap at the configured frame rate: the encoder writes the frame rate into
 the stream header, so the Pi hardware encoder budgets <code>bitrate / framerate</code> per frame. Below
 the cap the size follows image noise, so a dark scene at high gain reaches it first.</p>
